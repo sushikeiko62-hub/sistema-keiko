@@ -2056,3 +2056,121 @@ main {
 .report-track{height:14px;background:#333;border-radius:8px;overflow:hidden}.report-track>div{height:100%;background:#d92538}
 @media(max-width:650px){.report-bar-row{grid-template-columns:95px 1fr 70px;font-size:12px}}
 @media print{.sidebar,.topbar,.screen-only,.btn{display:none!important}.workspace,.app-shell{margin:0!important;width:100%!important}.panel{box-shadow:none!important;break-inside:avoid}body{background:white!important;color:black!important}.report-track{background:#eee!important}.report-track>div{background:#a11!important}}
+
+
+/* Ajustes finales de usabilidad: escritorio, tabletas y teléfonos. */
+*, *::before, *::after { box-sizing: border-box; }
+html { min-width: 320px; }
+body { min-width: 320px; }
+button, input, textarea, select { font: inherit; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #ff6f7c;
+  outline-offset: 3px;
+}
+.sidebar { min-height: 0; }
+.sidebar .brand, .sidebar .nav-label, .sidebar .sidebar-bottom { flex-shrink: 0; }
+.sidebar nav {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #5a363b transparent;
+  padding-bottom: 12px;
+}
+.nav-link, .icon-button, .btn { cursor: pointer; }
+.nav-link { width: 100%; min-height: 44px; }
+.sidebar-bottom { padding-top: 12px; background: #151519; }
+.nav-backdrop { display: none; }
+.workspace { min-width: 0; width: 100%; }
+.workspace main, .workspace main > * { min-width: 0; }
+.panel, .card { min-width: 0; }
+.panel img, .card img { max-width: 100%; }
+table { max-width: 100%; }
+.topbar { min-width: 0; }
+.topbar-left, .top-actions { min-width: 0; }
+.topbar-left .breadcrumbs { min-width: 0; }
+.topbar .breadcrumbs strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connection-error { color: #ffb2b8; }
+.connection-error i { background: #d92738; }
+.login-card { max-width: calc(100vw - 24px); }
+.login-card input { width: 100%; min-width: 0; }
+.permission-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.permission-check { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .topbar { padding-inline: 20px; }
+  .top-actions { gap: 10px; }
+  .two-cols { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 780px) {
+  .app-shell { display: block; }
+  .app-shell .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100dvh;
+    max-height: 100dvh;
+    width: min(86vw, 292px) !important;
+    min-width: 0 !important;
+    padding: 20px 14px 16px !important;
+    transform: translateX(-110%);
+    z-index: 102;
+    border-right: 1px solid #38323a;
+    box-shadow: none;
+  }
+  .app-shell .sidebar.show {
+    transform: translateX(0);
+    box-shadow: 20px 0 60px #000b;
+  }
+  .app-shell .sidebar.hide { transform: translateX(-110%); }
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 101;
+    background: #000a;
+    border: 0;
+    width: 100vw;
+    height: 100dvh;
+    cursor: pointer;
+  }
+  .app-shell .workspace { width: 100%; margin: 0; }
+  .topbar {
+    min-height: 68px;
+    height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .topbar-left { flex: 1 1 auto; gap: 10px; }
+  .topbar-logo { width: 33px; height: 33px; }
+  .topbar .breadcrumbs span, .topbar .breadcrumbs b { display: none; }
+  .topbar .breadcrumbs strong { font-size: 13px; }
+  .top-actions { margin-left: 0; gap: 8px; }
+  .top-actions .online, .top-actions .avatar.small { display: none; }
+  .header-rate { white-space: nowrap; }
+  .workspace main { padding: 16px 12px 32px; }
+  .page-heading { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+  .heading-action { width: 100%; flex-wrap: wrap; }
+  .three-cols, .two-cols, .recipe-cost-grid { grid-template-columns: minmax(0,1fr); }
+  .payment-line-card { grid-template-columns: minmax(0,1fr); }
+  .permission-grid { grid-template-columns: minmax(0,1fr); }
+  .login-card { padding: 28px 20px; border-radius: 18px; }
+  .login-screen { padding: 12px; }
+  input, textarea, select { max-width: 100%; }
+  .btn, .nav-link { min-height: 44px; }
+}
+@media (max-width: 390px) {
+  .topbar-logo { display: none; }
+  .topbar .breadcrumbs { max-width: 130px; }
+  .header-rate { font-size: 10px; }
+  .workspace main { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition-duration: .01ms; }
+}
