@@ -1,0 +1,15 @@
+# Dependencias y compilaciones
+node_modules/
+dist/
+.vite/
+coverage/
+# Credenciales locales
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Archivos temporales
+.DS_Store
+*.log
+*.local
