@@ -17,7 +17,7 @@ export default function Tables() {
     const nombre = `Mesa ${String(siguiente).padStart(2, '0')}`;
 
     update(s => {
-      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true });
+      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true, qrToken: crypto.randomUUID() });
       return s;
     });
   };
@@ -32,27 +32,32 @@ export default function Tables() {
 
       <div className="table-grid">
         {db.tables.map(t => {
-          const url = `${window.location.origin}/pedido/${encodeURIComponent(t.id)}`;
-          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}`;
+          const url = t.qrToken ? `${window.location.origin}/pedido/${encodeURIComponent(t.qrToken)}` : null;
+          const qrUrl = url ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}` : null;
 
           return (
             <div className="panel table-card" key={t.id}>
               <QrCode size={38} className="table-icon" />
               <h2>{t.name}</h2>
-              <span className="badge badge-approved">QR individual</span>
+              <span className="badge badge-approved">{url ? 'QR individual seguro' : 'Generar QR'}</span>
               <div className="qr-placeholder">
-                <img alt={`QR de ${t.name}`} src={qrUrl} />
+                {qrUrl ? <img alt={`QR de ${t.name}`} src={qrUrl} /> : <p>Esta mesa requiere generar un nuevo código QR.</p>}
               </div>
-              <a className="btn muted full" href={url} target="_blank" rel="noreferrer">
+              {url && <a className="btn muted full" href={url} target="_blank" rel="noreferrer">
                 Abrir menú de mesa <ArrowRight size={15} />
-              </a>
-              <button className="btn text full" onClick={() => navigator.clipboard.writeText(url)}>Copiar enlace</button>
+              </a>}
+              {url && <button className="btn text full" onClick={() => navigator.clipboard.writeText(url)}>Copiar enlace</button>}
+              <button className="btn muted full" onClick={() => {
+                if (!t.qrToken || window.confirm('¿Reemplazar el QR? El código anterior dejará de funcionar.')) {
+                  update(s => { const row=s.tables.find(x=>x.id===t.id); if(row)row.qrToken=crypto.randomUUID(); return s; });
+                }
+              }}>{t.qrToken?'Regenerar QR':'Generar QR seguro'}</button>
             </div>
           );
         })}
       </div>
 
-      <div className="notice">En localhost, el QR solo funciona en el mismo equipo. Para usarlo en otros dispositivos necesitarás publicar la aplicación más adelante.</div>
+      <div className="notice">Cada mesa tiene un token QR exclusivo que no se muestra en el catálogo público. Al regenerarlo se invalida el código anterior. Para usarlo desde otros teléfonos, la web debe estar publicada en HTTPS.</div>
     </>
   );
 }
