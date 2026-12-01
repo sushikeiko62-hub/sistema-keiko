@@ -229,7 +229,7 @@ export function AppProvider({ children }) {
   const update=fn=>{
     if(!ready.current || remoteUser.current?.role!=='owner')throw Error('No se puede modificar información sin sesión de dueño y sincronización activa.');
     editVersion.current+=1;
-    setDb(prev=>fn(structuredClone(prev)));
+    setDb(prev=>{ const draft=structuredClone(prev); return fn(draft) ?? draft; });
   };
   const user=userId&&remoteUser.current?{
     id:remoteUser.current.id,name:remoteUser.current.full_name||'Empleado',
