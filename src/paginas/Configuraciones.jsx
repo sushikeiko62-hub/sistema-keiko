@@ -1,0 +1,98 @@
+import {useState} from 'react';
+import { ExternalLink, Settings } from 'lucide-react';
+import { moneyBs, useApp, KEY } from '../store';
+import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
+import { Heading } from '../componentes/Comunes';
+import Autorizacion from '../componentes/Autorizacion';
+function SettingsPanel() {
+  const { db, update, syncBcvRate, bcvStatus, bcvError } = useApp();
+  const [form, setForm] = useState(() => ({
+    businessName: db.settings.businessName,
+    whatsapp: db.settings.whatsapp
+  }));
+  const [saved, setSaved] = useState(false);
+  const verificada = hayTasaVerificada(db.settings);
+  const meta = db.settings.bcvRateMeta;
+  const desactualizada = verificada && tasaPuedeEstarDesactualizada(db.settings);
+
+  return (
+    <section className="panel narrow">
+      <div className="panel-header">
+        <h2>Configuración del negocio</h2>
+        <Settings size={19} />
+      </div>
+
+      <label>
+        Nombre del restaurante
+        <input value={form.businessName} onChange={e => { setForm({ ...form, businessName: e.target.value }); setSaved(false); }} />
+      </label>
+      <label>
+        WhatsApp de delivery (código internacional sin +)
+        <input placeholder="584121234567" value={form.whatsapp} onChange={e => { setForm({ ...form, whatsapp: e.target.value.replace(/\D/g, '') }); setSaved(false); }} />
+      </label>
+      <button className="btn primary" onClick={() => {
+        update(s => {
+          s.settings.businessName = form.businessName.trim() || s.settings.businessName;
+          s.settings.whatsapp = form.whatsapp;
+          return s;
+        });
+        setSaved(true);
+      }}>
+        Guardar configuración
+      </button>
+      {saved && <p className="feedback">Configuración guardada.</p>}
+
+      <div className="bcv-settings-card">
+        <div className="panel-header">
+          <h3>Tasa oficial BCV · automática</h3>
+          <span className={'badge ' + (verificada && !desactualizada ? 'badge-approved' : 'badge-pending')}>
+            {bcvStatus === 'consultando' ? 'Consultando' : bcvStatus === 'sin-conexion' ? 'Sin conexión' : desactualizada ? 'Revisar vigencia' : verificada ? 'Actualizada' : 'Pendiente'}
+          </span>
+        </div>
+        <div className="bcv-amount">{verificada ? moneyBs(db.settings.bsPerUsd) : 'Tasa no disponible'} <small>por 1 USD</small></div>
+        <p className="help">Fuente: {meta?.fuente || 'Sin sincronizar'}.</p>
+        {meta?.fechaVigencia && <p className="help">Fecha de vigencia publicada: {meta.fechaVigencia}.</p>}
+        {meta?.consultadoEn && <p className="help">Última consulta exitosa: {new Date(meta.consultadoEn).toLocaleString('es-VE')}.</p>}
+        {bcvStatus === 'sin-conexion' && <p className="feedback">{bcvError} Se mantiene la última tasa guardada, si existe.</p>}
+        {desactualizada && <p className="feedback">La tasa guardada puede estar desactualizada; revisa la fecha de vigencia.</p>}
+        <div className="row">
+          <button className="btn primary" onClick={syncBcvRate} disabled={bcvStatus === 'consultando'}>
+            {bcvStatus === 'consultando' ? 'Consultando...' : 'Actualizar tasa ahora'}
+          </button>
+          <a className="btn muted" href="https://www.bcv.org.ve/" target="_blank" rel="noreferrer">
+            Ver página del BCV <ExternalLink size={16} />
+          </a>
+        </div>
+        <p className="help">Consulta automática al iniciar, al volver a la pestaña y cada 30 minutos. Datos de proveedores externos que reproducen la tasa BCV; no es una conexión oficial directa.</p>
+      </div>
+    </section>
+  );
+}
+
+
+export default function Configuraciones(){
+ const {db,update}=useApp();
+ const [pendiente,setPendiente]=useState(null);
+ const [mensaje,setMensaje]=useState('');
+ const exportar=()=>{const blob=new Blob([JSON.stringify({version:'sushi-keiko-v4-local',fecha:new Date().toISOString(),datos:db},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='sushi-keiko-respaldo-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);};
+ const importar=async(file)=>{try{const raw=JSON.parse(await file.text());if(!raw?.datos || !Array.isArray(raw.datos.users)||!Array.isArray(raw.datos.orders))throw Error('Formato incompatible');setPendiente({tipo:'restaurar',datos:raw.datos});setMensaje('');}catch(e){setMensaje('No se pudo leer el respaldo: '+e.message);}};
+ return <><Heading title="Configuraciones" subtitle="Ajustes del restaurante, reinicio y respaldo manual de demostración."/>
+ <section className="panel narrow"><h2>Estado de la nube</h2>
+ <p className="help"><strong>Sin conexión a PostgreSQL.</strong> Este ZIP contiene la estructura SQL y las instrucciones de integración, pero todavía no transmite pedidos, usuarios o nómina a una base de datos real.</p>
+ <p className="help">La versión en línea usará autenticación segura, permisos por sucursal, sincronización y respaldos cifrados independientes.</p>
+ </section>
+ <SettingsPanel/>
+ <section className="panel narrow"><h2>Copias de seguridad</h2>
+ <p className="help">Descarga un respaldo JSON de los datos locales. No reemplaza los respaldos automáticos independientes de PostgreSQL y archivos en la nube.</p>
+ <div className="row"><button className="btn primary" onClick={exportar}>Descargar respaldo local</button></div>
+ <label>Importar respaldo local (requiere autorización)<input type="file" accept="application/json,.json" onChange={e=>{const file=e.target.files?.[0];if(file)importar(file);e.target.value='';}}/></label>
+ </section>
+ <section className="panel narrow"><h2>Reiniciar datos de demostración</h2>
+ <p className="help">Acción destructiva solo para pruebas. No reinicia una caja real ni restablece datos de producción.</p>
+ <button className="btn muted" onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
+ {mensaje&&<p className="feedback">{mensaje}</p>}
+ {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña de un dueño o administrador.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
+   if(pendiente.tipo==='reiniciar'){[KEY,'sushi-keiko-prototype-v2','sushi-keiko-prototype-v1','koi-sushi-prototype-v1'].forEach(k=>localStorage.removeItem(k));window.location.reload();}
+   else {localStorage.setItem(KEY,JSON.stringify(pendiente.datos));window.location.reload();}
+ }}/>}</>;
+}

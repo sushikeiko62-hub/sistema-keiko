@@ -1,0 +1,386 @@
+/**
+ * LÓGICA Y DATOS LOCALES (store.jsx)
+ * Mantiene una copia de la información en localStorage.
+ * IMPORTANTE: localStorage NO sincroniza otros equipos ni es almacenamiento seguro.
+ */
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { hayTasaVerificada, obtenerTasaBCV } from './servicios/tasaBCV';
+import { SEED } from './seed';
+import { permisoUsuario } from './permisos';
+
+// CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
+export const KEY = 'sushi-keiko-prototype-v3';
+const LEGACY_KEYS = [
+  'sushi-keiko-prototype-v2',
+  'sushi-keiko-prototype-v1',
+  'koi-sushi-prototype-v1'
+];
+
+const fresh = () => JSON.parse(JSON.stringify(SEED));
+
+// IDENTIFICADORES: crea códigos locales para nuevos registros.
+export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+
+// FORMATO DE DINERO: muestra importes en dólares de referencia.
+export const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+
+// FORMATO DE BOLÍVARES: se usa cuando el sistema muestra la tasa BCV y cobros en Bs.
+export const moneyBs = (n) => `${Number(n || 0).toFixed(2)} Bs`;
+
+// TOTAL DEL PEDIDO: suma precio por cantidad de cada producto.
+export const orderTotal = (o) => o.items.reduce((s, i) => s + i.price * i.qty, 0);
+
+// MÉTODOS EN BOLÍVARES: estos se convierten usando la tasa BCV configurada.
+export const isBsMethod = (method) => ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs'].includes(method);
+
+// CONVERSIÓN A USD: el prototipo guarda todos los totales internos en USD equivalentes.
+export const toUsd = (amount, method, rate) => isBsMethod(method) ? Number(amount || 0) / Number(rate || 1) : Number(amount || 0);
+
+// CONVERSIÓN A BS: sirve para mostrar referencias y calcular vuelto.
+export const toBs = (usd, rate) => Number(usd || 0) * Number(rate || 1);
+// En la demo, cada sede mantiene sus cantidades independientes.
+export const stockOf = (db, ingredientId, branchId=db.settings.activeBranchId||'central') =>
+  branchId==='central' ? Number(db.ingredients.find(i=>i.id===ingredientId)?.stock||0) : Number(db.branchStocks?.[branchId]?.[ingredientId]||0);
+export function changeStock(db, ingredientId, branchId, delta){
+  const previous=stockOf(db,ingredientId,branchId);
+  if(previous + delta < -0.000001)throw Error('Inventario insuficiente');
+  if(branchId==='central')db.ingredients.find(i=>i.id===ingredientId).stock=Number((previous+delta).toFixed(4));
+  else {db.branchStocks[branchId] ||= {};db.branchStocks[branchId][ingredientId]=Number((previous+delta).toFixed(4));}
+}
+
+
+// PERMISOS: controla las secciones visibles para cada rol en esta demo.
+export const canAccess = (user, page) => permisoUsuario(user, page);
+
+// OPCIONES DE COBRO disponibles en la caja.
+export function paymentOptions() {
+  return ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs', 'Efectivo USD', 'Zelle'];
+}
+
+// RESUMEN DE PAGO: devuelve un texto legible para mostrar pagos mixtos.
+export function describePayments(payments = [], rate = 1) {
+  if (!payments.length) return 'Sin pagos';
+  return payments.map(p => {
+    const entered = isBsMethod(p.method)
+      ? moneyBs(p.amountEntered)
+      : money(p.amountEntered);
+    const applied = money(p.amountUsd);
+    const change = Number(p.changeUsd || 0) > 0
+      ? ` · Vuelto ${isBsMethod(p.method) ? moneyBs(p.changeBs) : money(p.changeUsd)}`
+      : '';
+    return `${p.method}: ${entered} (aplicado ${applied})${change}`;
+  }).join(' · ');
+}
+
+// MIGRACIÓN: completa campos nuevos si se detectan datos antiguos.
+function normalizeData(data) {
+  const base = fresh();
+  const merged = structuredClone(data || base);
+
+  merged.settings = {
+    ...base.settings,
+    ...(merged.settings || {})
+  };
+
+  merged.users = merged.users?.length ? merged.users : base.users;
+  merged.tables = merged.tables?.length ? merged.tables : base.tables;
+  merged.ingredients = merged.ingredients?.length ? merged.ingredients : base.ingredients;
+  merged.products = merged.products?.length ? merged.products : base.products;
+  merged.orders = merged.orders || [];
+  merged.sessions = merged.sessions || [];
+  merged.stockMovements = merged.stockMovements || [];
+  merged.branchStocks = merged.branchStocks || {};
+  merged.authorizations = merged.authorizations || [];
+  merged.employees = merged.employees || [];
+  merged.employeePurchases = merged.employeePurchases || [];
+  merged.attendance = merged.attendance || [];
+  merged.payroll = merged.payroll || [];
+  merged.trips = merged.trips || [];
+  merged.extraTrips = merged.extraTrips || [];
+  merged.branches = merged.branches?.length ? merged.branches : [{id:'central',name:'Sucursal principal',active:true}];
+  merged.settings.activeBranchId = merged.settings.activeBranchId || 'central';
+  for(const u of merged.users){if(!('permissions' in u)) u.permissions = undefined;}
+  for(const i of merged.ingredients){if(!('branchId' in i)) i.branchId='central';}
+  for(const o of merged.orders){if(!('branchId' in o)) o.branchId='central';}
+  for(const m of merged.stockMovements){if(!('branchId' in m)) m.branchId='central';}
+  for(const s of merged.sessions){if(!('branchId' in s)) s.branchId='central';}
+
+  // Normaliza nombre del negocio y agrega costo por unidad si no existe.
+  if (merged.settings.businessName === 'KOI SUSHI') merged.settings.businessName = 'SUSHI KEIKO';
+  // Una tasa manual antigua NO se declara válida hasta sincronizarse con un proveedor.
+  if (!hayTasaVerificada(merged.settings)) merged.settings.bsPerUsd = null;
+
+  for (const ingredient of merged.ingredients) {
+    if (!('unitCostUsd' in ingredient)) ingredient.unitCostUsd = 0;
+    if (!('min' in ingredient)) ingredient.min = 0;
+  }
+
+  // Inyecta productos nuevos si no existen todavía.
+  const existingIds = new Set(merged.products.map(p => p.id));
+  for (const product of base.products) {
+    if (!existingIds.has(product.id)) merged.products.push(product);
+  }
+
+  return merged;
+}
+
+function loadDb() {
+  try {
+    const current = localStorage.getItem(KEY);
+    if (current) return normalizeData(JSON.parse(current));
+
+    for (const legacyKey of LEGACY_KEYS) {
+      const oldValue = localStorage.getItem(legacyKey);
+      if (oldValue) return normalizeData(JSON.parse(oldValue));
+    }
+
+    return normalizeData(fresh());
+  } catch {
+    return normalizeData(fresh());
+  }
+}
+
+const Ctx = createContext(null);
+
+export const useApp = () => {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw Error('AppProvider no disponible');
+  return ctx;
+};
+
+// ESTADO GENERAL: comparte pedidos, usuarios, caja, inventario y productos entre pantallas.
+export function AppProvider({ children }) {
+  const [db, setDb] = useState(loadDb);
+  const [bcvStatus, setBcvStatus] = useState('consultando');
+  const [bcvError, setBcvError] = useState('');
+  const rateRequest = useRef(null);
+
+  // SINCRONIZACIÓN BCV: actualiza la tasa automáticamente y la guarda en localStorage.
+  // Si no hay conexión, conserva la última tasa verificada y muestra el aviso de error.
+  const syncBcvRate = () => {
+    if (rateRequest.current) return rateRequest.current;
+    setBcvStatus('consultando');
+    setBcvError('');
+
+    const tarea = obtenerTasaBCV()
+      .then(({ bsPerUsd, meta }) => {
+        setDb(previous => ({
+          ...previous,
+          settings: { ...previous.settings, bsPerUsd, bcvRateMeta: meta }
+        }));
+        setBcvStatus('actualizada');
+        return { bsPerUsd, meta };
+      })
+      .catch(error => {
+        setBcvStatus('sin-conexion');
+        setBcvError(error.message);
+        return null;
+      })
+      .finally(() => { rateRequest.current = null; });
+
+    rateRequest.current = tarea;
+    return tarea;
+  };
+
+  useEffect(() => {
+    syncBcvRate();
+    // Se vuelve a consultar periódicamente sin exigir un servidor propio.
+    const interval = setInterval(syncBcvRate, 30 * 60 * 1000);
+    const onFocus = () => syncBcvRate();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+  const [userId, setUserId] = useState(() => sessionStorage.getItem('sushi-keiko-user') || sessionStorage.getItem('koi-user'));
+
+  useEffect(() => {
+    localStorage.setItem(KEY, JSON.stringify(db));
+  }, [db]);
+
+  const update = (fn) => setDb(prev => fn(structuredClone(prev)));
+  const user = db.users.find(u => u.id === userId && u.active) || null;
+
+  // INICIO DE SESIÓN: valida las credenciales de demostración guardadas localmente.
+  const login = (username, password) => {
+    const found = db.users.find(u => u.active && u.username === username.trim() && u.password === password);
+    if (!found) return false;
+    setUserId(found.id);
+    sessionStorage.setItem('sushi-keiko-user', found.id);
+    return true;
+  };
+
+  // SALIDA: cierra la sesión del usuario en este navegador.
+  const logout = () => {
+    setUserId(null);
+    sessionStorage.removeItem('sushi-keiko-user');
+    sessionStorage.removeItem('koi-user');
+  };
+
+  // Validación local SOLO para demostración. En línea requiere Supabase Auth + servidor.
+  const validateManager = (username, password) => db.users.find(u =>
+    u.active && ['owner','admin'].includes(u.role) && u.username === username.trim() && u.password === password) || null;
+  const authorize = (username,password,action,details={}) => {
+    const manager=validateManager(username,password);
+    if(!manager) return false;
+    update(s=>{
+      s.authorizations.unshift({id:uid(),at:new Date().toISOString(),actorId:user?.id,managerId:manager.id,action,details});
+      return s;
+    });
+    return true;
+  };
+  const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
+
+  // CREAR PEDIDO: lo registra como pendiente de pago.
+  const submitOrder = (items, origin, tableId, customer, address) => {
+    if (!items.length) throw Error('El carrito está vacío');
+    const order = {
+      id: uid(),
+      items: structuredClone(items),
+      origin,
+      tableId,
+      customer,
+      address,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      version: 1,
+      branchId: db.settings.activeBranchId || 'central'
+    };
+    update(s => ({ ...s, orders: [order, ...s.orders] }));
+    return order;
+  };
+
+  // EDITAR PEDIDO: permite cambios solo mientras esté pendiente.
+  const editOrder = (id, items) => {
+    if (!items.length) throw Error('El pedido debe contener productos');
+    update(s => {
+      const o = s.orders.find(o => o.id === id);
+      if (!o || o.status !== 'pending') throw Error('Pedido bloqueado');
+      o.items = structuredClone(items);
+      o.version++;
+      return s;
+    });
+  };
+
+  // CANCELAR PEDIDO: desactiva órdenes aún no pagadas y conserva el historial.
+  const cancelOrder = (id, reason) => update(s => {
+    const o = s.orders.find(o => o.id === id);
+    if (!o || o.status !== 'pending') throw Error('Solo se pueden cancelar pedidos sin pagar');
+    o.status = 'cancelled';
+    o.cancelledBy = user?.name || 'Cliente';
+    o.cancelReason = reason;
+    o.version++;
+    return s;
+  });
+
+  // CONFIRMAR PAGO: registra el cobro mixto, aplica vuelto y descuenta ingredientes según receta.
+  const payOrder = (id, payments) => {
+    const order = db.orders.find(o => o.id === id);
+    if (!order || order.status !== 'pending') return 'El pedido ya no está pendiente.';
+    if(order.branchId !== (db.settings.activeBranchId||'central'))return 'La comanda pertenece a otra sucursal.';
+    if (!canAccess(user,'ventas')) return 'No autorizado.';
+    if (!activeSession) return 'Debes abrir caja antes de cobrar.';
+    if (payments.some(p => isBsMethod(p.method)) && !hayTasaVerificada(db.settings)) {
+      return 'No hay tasa BCV verificada. Conéctate a internet y actualízala antes de cobrar en bolívares.';
+    }
+
+    if (!payments.length) return 'Debes agregar al menos una forma de pago.';
+
+    const paymentTotalUsd = payments.reduce((s, p) => s + Number(p.amountUsd || 0), 0);
+    if (payments.some(p => !Number.isFinite(Number(p.amountUsd)) || Number(p.amountUsd) <= 0)) {
+      return 'Todos los pagos deben ser válidos.';
+    }
+    if (Math.abs(paymentTotalUsd - orderTotal(order)) > 0.01) {
+      return 'La suma aplicada de los pagos debe coincidir con el total del pedido.';
+    }
+
+    const required = new Map();
+    let estimatedRecipeCostUsd = 0;
+    for (const item of order.items) {
+      const product = db.products.find(p => p.id === item.productId);
+      for (const rec of product?.recipe || []) {
+        required.set(rec.ingredientId, (required.get(rec.ingredientId) || 0) + rec.quantity * item.qty);
+        const insumo = db.ingredients.find(ingredient => ingredient.id === rec.ingredientId);
+        estimatedRecipeCostUsd += Number(rec.quantity || 0) * Number(item.qty || 0) * Number(insumo?.unitCostUsd || 0);
+      }
+    }
+
+    for (const [ingredientId, amount] of required) {
+      const ingredient = db.ingredients.find(i => i.id === ingredientId);
+      if (!ingredient || stockOf(db,ingredientId,order.branchId) + 1e-8 < amount) {
+        return `Inventario insuficiente: ${ingredient?.name || ingredientId}`;
+      }
+    }
+
+    update(s => {
+      const target = s.orders.find(o => o.id === id);
+      if (!target || target.status !== 'pending') throw Error('Pedido modificado');
+
+      for (const [ingredientId, qty] of required) {
+        const ingredient = s.ingredients.find(i => i.id === ingredientId);
+        changeStock(s, ingredientId, target.branchId, -qty);
+        s.stockMovements.unshift({
+          id: uid(),
+          at: new Date().toISOString(),
+          ingredientId,
+          qty: -qty,
+          reason: `Venta #${target.id.slice(-6)}`,
+          by: user.name,
+          branchId: target.branchId
+        });
+      }
+
+      target.status = 'approved';
+      target.paidAt = new Date().toISOString();
+      target.payments = payments;
+      target.payMethod = payments.length > 1 ? 'Mixto' : payments[0]?.method;
+      target.rateSnapshot = hayTasaVerificada(s.settings) ? { bsPerUsd: s.settings.bsPerUsd, ...s.settings.bcvRateMeta } : null;
+      // Congela el costo aproximado de ingredientes en el momento del cobro.
+      // Si la receta cambia después, este dato histórico se conserva.
+      target.estimatedRecipeCostUsd = Number(estimatedRecipeCostUsd.toFixed(2));
+      target.estimatedGrossMarginUsd = Number((orderTotal(target) - estimatedRecipeCostUsd).toFixed(2));
+      target.cashierId = user.id;
+      target.version++;
+      return s;
+    });
+
+    return null;
+  };
+
+  // ESTADOS: controla la transición de la preparación y la entrega.
+  const setStatus = (id, status) => update(s => {
+    const o = s.orders.find(x => x.id === id);
+    if (!o || !user) return s;
+    const inKitchen = canAccess(user,'cocina');
+    const inCash = canAccess(user,'ventas');
+
+    if (o.status === 'approved' && status === 'preparing' && inKitchen) {
+      o.status = 'preparing';
+    } else if (o.status === 'preparing' && status === 'ready' && inKitchen) {
+      o.status = 'ready';
+      o.readyAt = new Date().toISOString();
+    } else if (o.status === 'ready' && status === 'delivered' && inCash) {
+      o.status = 'delivered';
+      o.deliveredAt = new Date().toISOString();
+      o.deliveredBy = user.name;
+    }
+    return s;
+  });
+
+  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError }}>
+    {children}
+  </Ctx.Provider>;
+}
+
+export function addIngredient(s, ingredient) {
+  s.ingredients.push(ingredient);
+  return s;
+}
+
+export function upsertProduct(s, product) {
+  const idx = s.products.findIndex(p => p.id === product.id);
+  if (idx >= 0) s.products[idx] = product;
+  else s.products.push(product);
+  return s;
+}

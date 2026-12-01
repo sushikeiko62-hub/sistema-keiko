@@ -1,0 +1,12 @@
+# CONFIGURACIÓN DE NETLIFY PARA SUSHI KEIKO
+# Compila la aplicación React + Vite y publica la carpeta resultante.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# RUTAS DE LA APLICACIÓN: abrir /vista-previa, /pedido/... y /delivery/pedir
+# en una pestaña nueva no debe producir el error 404 de Netlify.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

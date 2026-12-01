@@ -1,0 +1,325 @@
+/**
+ * Punto de venta: carrito, confirmación de pago mixto, vuelto y entrega.
+ * Aquí la cajera crea pedidos, los cobra y confirma la entrega final.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Bell, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { describePayments, isBsMethod, money, moneyBs, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
+import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
+import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
+import Autorizacion from '../componentes/Autorizacion';
+
+const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
+
+function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
+  if (!hasVerifiedRate && rows.some(row => isBsMethod(row.method))) {
+    return { error: 'Esperando tasa BCV automática. No se puede calcular un pago en bolívares sin cotización verificada.' };
+  }
+  const cleanRows = rows
+    .filter(row => Number(row.amountEntered) > 0)
+    .map(row => ({
+      ...row,
+      amountEntered: Number(row.amountEntered),
+      equivalentUsd: toUsd(row.amountEntered, row.method, rate)
+    }));
+
+  const totalReceivedUsd = cleanRows.reduce((sum, row) => sum + row.equivalentUsd, 0);
+  if (totalReceivedUsd + 1e-8 < totalUsd) {
+    return { error: 'El monto recibido no cubre el total del pedido.' };
+  }
+
+  let changeUsdRemaining = totalReceivedUsd - totalUsd;
+  if (changeUsdRemaining > 0.01 && !cleanRows.some(row => cashMethods.includes(row.method))) {
+    return { error: 'Si el pago supera el total, debe incluir un efectivo para calcular el vuelto.' };
+  }
+
+  const payments = cleanRows.map(row => {
+    let amountUsd = row.equivalentUsd;
+    let changeUsd = 0;
+    let changeBs = 0;
+
+    if (changeUsdRemaining > 0 && cashMethods.includes(row.method)) {
+      const discount = Math.min(amountUsd, changeUsdRemaining);
+      amountUsd -= discount;
+      changeUsdRemaining -= discount;
+      if (row.method === 'Efectivo Bs') changeBs = toBs(discount, rate);
+      else changeUsd = discount;
+    }
+
+    return {
+      id: row.id,
+      method: row.method,
+      amountEntered: row.amountEntered,
+      amountUsd: Number(amountUsd.toFixed(2)),
+      currency: isBsMethod(row.method) ? 'Bs' : 'USD',
+      changeUsd: Number(changeUsd.toFixed(2)),
+      changeBs: Number(changeBs.toFixed(2)),
+      cashImpactBs: row.method === 'Efectivo Bs' ? Number((row.amountEntered - changeBs).toFixed(2)) : 0,
+      cashImpactUsd: row.method === 'Efectivo USD' ? Number((row.amountEntered - changeUsd).toFixed(2)) : 0
+    };
+  });
+
+  if (changeUsdRemaining > 0.01) {
+    return { error: 'El vuelto supera el efectivo disponible para devolver.' };
+  }
+
+  const appliedUsd = payments.reduce((sum, payment) => sum + payment.amountUsd, 0);
+  if (Math.abs(appliedUsd - totalUsd) > 0.02) {
+    return { error: 'El monto aplicado no coincide con el total del pedido.' };
+  }
+
+  return { payments, totalReceivedUsd };
+}
+
+export default function Sales() {
+  const { db, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession } = useApp();
+  const [items, setItems] = useState([]);
+  const [tableId, setTableId] = useState('');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [edit, setEdit] = useState(false);
+  const [cancelPending,setCancelPending]=useState(null);
+  const [category, setCategory] = useState('Todos');
+  const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
+
+  const rate = Number(db.settings.bsPerUsd || 1);
+  const hasVerifiedRate = hayTasaVerificada(db.settings);
+  const outdatedRate = hasVerifiedRate && tasaPuedeEstarDesactualizada(db.settings);
+  const readyOrders = db.orders.filter(o => o.status === 'ready' && (o.branchId||'central')===(db.settings.activeBranchId||'central')).sort((a, b) => (a.readyAt || a.createdAt).localeCompare(b.readyAt || b.createdAt));
+  const categories = ['Todos', ...new Set(db.products.map(p => p.category))];
+  const current = db.orders.find(o => o.id === selected && (o.branchId||'central')===(db.settings.activeBranchId||'central'));
+  const isPending = current?.status === 'pending';
+  const displayed = db.products.filter(p => p.available && (category === 'Todos' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
+  const totalCurrent = current ? orderTotal(current) : 0;
+
+  useEffect(() => {
+    setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
+    setMsg('');
+    setEdit(false);
+  }, [selected]);
+
+  const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
+
+  const orderSubmit = () => {
+    if (!items.length) return;
+    try {
+      const o = submitOrder(items, 'local', tableId || undefined);
+      setItems([]);
+      setSelected(o.id);
+      setTableId('');
+      setMsg('Pedido creado: pendiente de pago.');
+    } catch (e) {
+      setMsg(String(e));
+    }
+  };
+
+  const pay = () => {
+    if (!current) return;
+    const built = buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
+    if (built.error) {
+      setMsg(built.error);
+      return;
+    }
+    const err = payOrder(current.id, built.payments);
+    setMsg(err || 'Pago aprobado: pedido enviado a cocina.');
+    if (!err) setEdit(false);
+  };
+
+  const addPaymentLine = () => setPayments(rows => [...rows, { id: uid(), method: 'Pago móvil', amountEntered: '' }]);
+  const updatePaymentLine = (id, patch) => setPayments(rows => rows.map(row => row.id === id ? { ...row, ...patch } : row));
+  const removePaymentLine = (id) => setPayments(rows => rows.length > 1 ? rows.filter(row => row.id !== id) : rows);
+
+  return (
+    <>
+      <Heading title="Punto de venta" subtitle="Crea pedidos, confirma pagos mixtos y envía órdenes a cocina.">
+        <span className={'badge ' + (activeSession ? 'badge-approved' : 'badge-pending')}>
+          {activeSession ? 'Caja abierta' : 'Caja cerrada'}
+        </span>
+      </Heading>
+
+      {readyOrders.length > 0 && (
+        <section className="panel ready-alert" aria-live="polite">
+          <div className="panel-header">
+            <h2><Bell size={19} /> Pedidos listos para recoger</h2>
+            <span className="ready-count">{readyOrders.length}</span>
+          </div>
+          <div className="ready-list">
+            {readyOrders.map(o => (
+              <div className="ready-item" key={o.id}>
+                <div>
+                  <strong>{o.tableId ? db.tables.find(t => t.id === o.tableId)?.name : o.origin === 'delivery' ? 'Delivery' : 'Mostrador'} · Orden #{o.id.slice(-6)}</strong>
+                  <small>{o.items.map(i => `${i.qty} × ${i.name}`).join(' · ')}</small>
+                </div>
+                <button className="btn primary" onClick={() => setStatus(o.id, 'delivered')}>Marcar entregado</button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="pos-layout">
+        <section>
+          <div className="toolbar">
+            <div className="search">
+              <Search size={18} />
+              <input placeholder="Buscar productos..." value={query} onChange={e => setQuery(e.target.value)} />
+            </div>
+            <div className="tabs">
+              {categories.map(c => (
+                <button key={c} className={category === c ? 'active' : ''} onClick={() => setCategory(c)}>
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="product-grid">
+            {displayed.map(p => <ProductTile key={p.id} product={p} onAdd={() => setItems(v => addItem(v, p))} />)}
+          </div>
+        </section>
+
+        <aside className="panel checkout">
+          <div className="panel-header">
+            <h2>Nuevo pedido</h2>
+            <ShoppingBag size={20} />
+          </div>
+          <label>
+            Mesa (opcional)
+            <select value={tableId} onChange={e => setTableId(e.target.value)}>
+              <option value="">Mostrador</option>
+              {db.tables.filter(t => t.active).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          {items.length ? <CartRows items={items} setItems={setItems} /> : <Empty text="Añade productos para crear una orden" />}
+          <div className="cart-total">
+            <span>Total</span>
+            <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
+          </div>
+          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear pedido</button>
+
+          <div className="panel-header lower">
+            <h2>Pendientes</h2>
+            <span>{db.orders.filter(o => o.status === 'pending' && (o.branchId||'central')===(db.settings.activeBranchId||'central')).length}</span>
+          </div>
+          <div className="orders-scroll">
+            {db.orders.filter(o => o.status === 'pending' && (o.branchId||'central')===(db.settings.activeBranchId||'central')).map(o => (
+              <button className={'order-select ' + (selected === o.id ? 'active' : '')} key={o.id} onClick={() => setSelected(o.id)}>
+                <div>
+                  <strong>#{o.id.slice(-6)}</strong>
+                  <small>{o.tableId ? db.tables.find(t => t.id === o.tableId)?.name : o.origin === 'delivery' ? 'Delivery' : 'Mostrador'}</small>
+                </div>
+                <b>{money(orderTotal(o))}</b>
+              </button>
+            ))}
+          </div>
+
+          {current && (
+            <div className="order-editor">
+              <div className="panel-header">
+                <h2>Pedido #{current.id.slice(-6)}</h2>
+                <Badge status={current.status} />
+              </div>
+
+              {current.items.map(i => (
+                <div className="simple-line" key={i.productId}>
+                  {i.qty} × {i.name}
+                  <b>{money(i.qty * i.price)}</b>
+                </div>
+              ))}
+
+              {isPending && (
+                <>
+                  <div className="notice compact">
+                    {hasVerifiedRate
+                      ? <>Tasa BCV: <b>{moneyBs(rate)}</b> por 1 USD · vigencia {db.settings.bcvRateMeta?.fechaVigencia || 'por confirmar'}</>
+                      : 'Conectando a la tasa oficial BCV. Los pagos en Bs se activarán cuando haya una cotización verificada.'}
+                    {outdatedRate && <span className="rate-warning"> · Advertencia: revisar vigencia</span>}
+                  </div>
+
+                  <div className="payment-builder">
+                    <div className="panel-header lower">
+                      <h2>Pago del cliente</h2>
+                      <button className="btn muted" onClick={addPaymentLine}><Plus size={14} /> Agregar línea</button>
+                    </div>
+
+                    {payments.map(row => {
+                      const equivalent = isBsMethod(row.method) && !hasVerifiedRate ? null : toUsd(row.amountEntered, row.method, rate);
+                      return (
+                        <div key={row.id} className="payment-line-card">
+                          <label>
+                            Método
+                            <select value={row.method} onChange={e => updatePaymentLine(row.id, { method: e.target.value })}>
+                              {paymentOptions().map(option => <option key={option}>{option}</option>)}
+                            </select>
+                          </label>
+                          <label>
+                            Monto recibido {isBsMethod(row.method) ? '(Bs)' : '(USD)'}
+                            <input type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
+                          </label>
+                          <div className="payment-conversion">
+                            Equivale a <b>{equivalent === null ? 'Pendiente BCV' : money(equivalent)}</b>
+                          </div>
+                          <button className="icon-button delete-small" onClick={() => removePaymentLine(row.id)} title="Eliminar forma de pago" disabled={payments.length === 1}>
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    <div className="payment-summary-box">
+                      <div className="simple-line">
+                        <span>Total del pedido</span>
+                        <b>{money(totalCurrent)}</b>
+                      </div>
+                      <div className="simple-line">
+                        <span>Total recibido</span>
+                        <b>{money(paymentPreview.totalReceivedUsd || 0)}</b>
+                      </div>
+                      <div className="simple-line">
+                        <span>Restante o excedente</span>
+                        <b>{money((paymentPreview.totalReceivedUsd || 0) - totalCurrent)}</b>
+                      </div>
+                      {paymentPreview.payments?.some(p => p.changeUsd > 0 || p.changeBs > 0) && (
+                        <div className="notice compact">
+                          Vuelto calculado: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
+                    Confirmar pago · {money(orderTotal(current))}
+                  </button>
+                  <div className="row">
+                    <button className="btn muted" onClick={() => setEdit(v => !v)}>Editar</button>
+                    <button className="btn danger-outline" onClick={() => setCancelPending(current.id)}>Cancelar</button>
+                  </div>
+
+                  {edit && (
+                    <div className="edit-box">
+                      <p>Editar cantidades antes de pagar</p>
+                      <CartRows items={current.items} setItems={v => {
+                        try { editOrder(current.id, v); }
+                        catch (e) { setMsg(String(e)); }
+                      }} />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {!isPending && (
+                <>
+                  <div className="notice">Pedido bloqueado para edición después del pago.</div>
+                  {current.payments?.length > 0 && <p className="help">{describePayments(current.payments, rate)}</p>}
+                </>
+              )}
+            </div>
+          )}
+
+          {msg && <p className="feedback">{msg}</p>}
+          {!activeSession && <p className="help">Abre una caja en el módulo Caja antes de cobrar.</p>}
+        </aside>
+      </div>
+    </>
+  );
+}

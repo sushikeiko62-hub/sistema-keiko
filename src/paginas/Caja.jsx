@@ -1,0 +1,184 @@
+/**
+ * Apertura de turno, métodos de cobro, gastos y cierre de caja.
+ * Solo la cajera y el dueño manejan esta sección.
+ */
+import { useMemo, useState } from 'react';
+import { CircleDollarSign, CreditCard, Users, Wallet } from 'lucide-react';
+import { money, moneyBs, orderTotal, paymentOptions, uid, useApp } from '../store';
+import { Heading, Stat } from '../componentes/Comunes';
+
+export default function Cash() {
+  const { db, user, update, activeSession } = useApp();
+  const [openBs, setOpenBs] = useState('0');
+  const [openUsd, setOpenUsd] = useState('0');
+  const [countBs, setCountBs] = useState('');
+  const [countUsd, setCountUsd] = useState('');
+  const [type, setType] = useState('out');
+  const [currency, setCurrency] = useState('Bs');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+
+  const paid = activeSession
+    ? db.orders.filter(o => o.paidAt && o.paidAt >= activeSession.openedAt && o.branchId === activeSession.branchId && !activeSession.closedAt)
+    : [];
+
+  const byMethod = useMemo(() => {
+    return paymentOptions().map(method => ({
+      method,
+      total: paid
+        .flatMap(o => o.payments || [])
+        .filter(payment => payment.method === method)
+        .reduce((sum, payment) => sum + Number(payment.amountUsd || 0), 0)
+    }));
+  }, [paid]);
+
+  const calculate = (kind) => {
+    if (!activeSession) return 0;
+    const start = kind === 'Bs' ? Number(activeSession.openingBs || 0) : Number(activeSession.openingUsd || 0);
+
+    const cashPay = paid.flatMap(o => o.payments || []).reduce((sum, payment) => {
+      if (kind === 'Bs') return sum + Number(payment.cashImpactBs || 0);
+      return sum + Number(payment.cashImpactUsd || 0);
+    }, 0);
+
+    const movements = activeSession.movements
+      .filter(m => m.currency === kind)
+      .reduce((sum, movement) => sum + (movement.type === 'in' ? movement.amount : -movement.amount), 0);
+
+    return start + cashPay + movements;
+  };
+
+  return (
+    <>
+      <Heading title="Caja y cierres" subtitle="Apertura, control de movimientos, pagos mixtos y cierre por moneda." />
+
+      {!activeSession ? (
+        <section className="panel narrow">
+          <h2>Abrir caja</h2>
+          <p className="muted-text">Registra el fondo inicial para comenzar a cobrar.</p>
+          <label>
+            Efectivo inicial en bolívares
+            <input type="number" min="0" value={openBs} onChange={e => setOpenBs(e.target.value)} />
+          </label>
+          <label>
+            Efectivo inicial en USD
+            <input type="number" min="0" value={openUsd} onChange={e => setOpenUsd(e.target.value)} />
+          </label>
+          <button className="btn primary full" onClick={() => {
+            update(s => {
+              s.sessions.unshift({
+                id: uid(),
+                openedAt: new Date().toISOString(),
+                openedBy: user.id,
+                branchId: s.settings.activeBranchId||'central',
+                openingBs: Number(openBs) || 0,
+                openingUsd: Number(openUsd) || 0,
+                movements: []
+              });
+              return s;
+            });
+          }}>Abrir caja</button>
+        </section>
+      ) : (
+        <>
+          <div className="stats-grid">
+            <Stat label="Caja abierta por" value={db.users.find(u => u.id === activeSession.openedBy)?.name || 'Usuario'} icon={Users} />
+            <Stat label="Ventas del turno" value={money(paid.reduce((sum, order) => sum + orderTotal(order), 0))} icon={CircleDollarSign} />
+            <Stat label="Efectivo esperado Bs" value={moneyBs(calculate('Bs'))} icon={Wallet} detail="Neto después del vuelto" />
+            <Stat label="Efectivo esperado USD" value={money(calculate('USD'))} icon={CreditCard} detail="Neto después del vuelto" />
+          </div>
+
+          <div className="two-cols">
+            <section className="panel">
+              <h2>Ventas por método</h2>
+              {byMethod.map(x => (
+                <div className="list-line" key={x.method}>
+                  <span>{x.method}</span>
+                  <strong>{money(x.total)}</strong>
+                </div>
+              ))}
+              <p className="help">Las ventas se guardan en USD equivalentes. Si una línea se pagó en bolívares, el sistema usó la tasa BCV configurada.</p>
+            </section>
+
+            <section className="panel">
+              <h2>Movimiento manual de efectivo</h2>
+              <label>
+                Tipo
+                <select value={type} onChange={e => setType(e.target.value)}>
+                  <option value="in">Entrada</option>
+                  <option value="out">Salida</option>
+                </select>
+              </label>
+              <label>
+                Moneda
+                <select value={currency} onChange={e => setCurrency(e.target.value)}>
+                  <option>Bs</option>
+                  <option>USD</option>
+                </select>
+              </label>
+              <label>
+                Cantidad
+                <input type="number" min="0.01" value={amount} onChange={e => setAmount(e.target.value)} />
+              </label>
+              <label>
+                Motivo
+                <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej. Cambio o gasto menor" />
+              </label>
+              <button className="btn muted full" disabled={!reason.trim() || Number(amount) <= 0} onClick={() => {
+                update(s => {
+                  const session = s.sessions.find(x => x.id === activeSession.id);
+                  session.movements.push({ id: uid(), date: new Date().toISOString(), type, currency, amount: Number(amount), reason });
+                  return s;
+                });
+                setAmount('');
+                setReason('');
+              }}>Guardar movimiento</button>
+            </section>
+          </div>
+
+          <section className="panel narrow">
+            <h2>Cierre de caja</h2>
+            <p className="muted-text">Cuenta el efectivo real en cada moneda.</p>
+            <label>
+              Efectivo contado Bs
+              <input type="number" min="0" value={countBs} onChange={e => setCountBs(e.target.value)} />
+            </label>
+            <label>
+              Efectivo contado USD
+              <input type="number" min="0" value={countUsd} onChange={e => setCountUsd(e.target.value)} />
+            </label>
+            {countBs !== '' && countUsd !== '' && (
+              <div className="notice">
+                Diferencia Bs: {moneyBs(Number(countBs) - calculate('Bs'))} · Diferencia USD: {money(Number(countUsd) - calculate('USD'))}
+              </div>
+            )}
+            <button className="btn primary full" disabled={countBs === '' || countUsd === ''} onClick={() => {
+              if (window.confirm('¿Confirmar cierre de caja?')) {
+                update(s => {
+                  const session = s.sessions.find(x => x.id === activeSession.id);
+                  session.closedAt = new Date().toISOString();
+                  session.countedBs = Number(countBs);
+                  session.countedUsd = Number(countUsd);
+                  session.closedBy = user.id;
+                  return s;
+                });
+              }
+            }}>Cerrar caja</button>
+          </section>
+        </>
+      )}
+
+      {db.sessions.filter(s => !!s.closedAt).length > 0 && (
+        <section className="panel">
+          <h2>Historial de cierres</h2>
+          {db.sessions.filter(s => s.closedAt).map(s => (
+            <div className="list-line" key={s.id}>
+              <span>{new Date(s.closedAt).toLocaleString('es-VE')}</span>
+              <span>{moneyBs(s.countedBs)} · {money(s.countedUsd)}</span>
+            </div>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}

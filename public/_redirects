@@ -1,0 +1,3 @@
+# NETLIFY: permite abrir directamente rutas de React como /vista-previa o /pedido/mesa-1.
+# No redirige la URL del navegador; Netlify entrega index.html con estado 200.
+/*   /index.html   200
