@@ -1,0 +1,27 @@
+name: Keiko - verificar compilacion
+on:
+  push:
+    branches:
+      - desarrollo/mejoras-sucursales-20261201
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+      - name: Verificar compilacion
+        run: npm run build
+      - name: Verificar que no hay contrasenas de demo en codigo activo
+        run: |
+          if grep -R -nE 'password:[[:space:]]*["\x27]demo123|localStorage\.setItem\(' src; then
+            echo 'Advertencia: referencia a contrasena de demo o escritura local'
+            exit 1
+          fi
