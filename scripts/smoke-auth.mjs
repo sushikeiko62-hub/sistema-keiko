@@ -22,11 +22,12 @@ try {
    if(url.endsWith('/user'))return route.fulfill({status:200,headers,body:JSON.stringify(user)});
    return route.fulfill({status:200,headers,body:'{}'});
  });
+ // Playwright prioriza la última ruta registrada; fallback genérico primero.
+ await page.route('**/rest/v1/**',route=>route.fulfill({status:200,headers,body:'[]'}));
  await page.route('**/rest/v1/profiles**',route=>route.fulfill({status:200,headers,body:JSON.stringify(profile)}));
  await page.route('**/rest/v1/keiko_app_state**',route=>route.fulfill({status:200,headers,body:JSON.stringify({
    payload:{},revision:0
  })}));
- await page.route('**/rest/v1/**',route=>route.fulfill({status:200,headers,body:'[]'}));
  await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
  await page.getByRole('button',{name:'Iniciar sesión'}).waitFor({timeout:15000});
  await page.locator('input[type=email]').fill('prueba@example.invalid');
