@@ -34,7 +34,7 @@ export default function EstadoNube() {
   return <main style={{ maxWidth: 620, margin: '40px auto', padding: 24 }}>
     <h1>Keiko · Conexión con Supabase</h1>
     <p>{state.message}</p>
-    {!cloudConfigured && <p>La aplicación continúa en modo demostración local.</p>}
+    {!cloudConfigured && <p>Sin configuración de Supabase no se permiten operaciones de producción.</p>}
     {cloudConfigured && !state.user && <form onSubmit={login}>
       <label>Correo <input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
       <label>Contraseña <input type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
@@ -42,6 +42,6 @@ export default function EstadoNube() {
     </form>}
     {state.user && <button onClick={logout}>Cerrar sesión de nube</button>}
     {state.tables.map(t => <p key={t.name}>{t.name}: {t.error || (t.count + ' registros')}</p>)}
-    <p>Esta pantalla verifica autenticación y lectura. Ventas, cobros y caja de V4 todavía usan la demo local y NO están sincronizados.</p>
+    <p>Esta pantalla verifica autenticación y lectura. El estado del propietario se sincroniza con Supabase, pero las operaciones de caja y ventas todavía necesitan completar la integración transaccional antes de producción.</p>
   </main>;
 }
