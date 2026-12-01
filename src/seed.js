@@ -1,15 +1,11 @@
 /**
- * DATOS INICIALES DEL PROTOTIPO — SUSHI KEIKO
+ * DATOS INICIALES DEL SISTEMA — SUSHI KEIKO
  * Puedes editar menú, usuarios, mesas, ingredientes, precios e imágenes aquí.
  */
 
 export const SEED = {
   users: [
     { id: 'u-owner', name: 'Propietario', username: 'dueno', password: 'demo123', role: 'owner', active: true },
-    { id: 'u-admin', name: 'Administrador de prueba', username: 'admin', password: 'demo123', role: 'admin', active: true },
-    { id: 'u-cashier', name: 'Cajero principal', username: 'cajero', password: 'demo123', role: 'cashier', active: true },
-    { id: 'u-branch', name: 'Encargado de sucursal', username: 'sucursal', password: 'demo123', role: 'branch', active: true },
-    { id: 'u-kitchen', name: 'Personal de cocina', username: 'cocina', password: 'demo123', role: 'kitchen', active: true }
   ],
 
   settings: {
@@ -180,6 +176,7 @@ export const SEED = {
     }
   ],
 
+  branches: [{id:'central',name:'Sucursal Principal',active:true},{id:'delivery-2',name:'Segunda Sucursal',active:true,deliveryOnly:true}],
   orders: [],
   sessions: [],
   stockMovements: []
