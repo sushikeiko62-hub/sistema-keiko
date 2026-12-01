@@ -24,7 +24,10 @@ try {
  });
  // Playwright prioriza la última ruta registrada; fallback genérico primero.
  await page.route('**/rest/v1/**',route=>route.fulfill({status:200,headers,body:'[]'}));
- await page.route('**/rest/v1/profiles**',route=>route.fulfill({status:200,headers,body:JSON.stringify(profile)}));
+ await page.route('**/rest/v1/profiles**',route=>{
+   const single=(route.request().headers()['accept']||'').includes('application/vnd.pgrst.object+json');
+   return route.fulfill({status:200,headers,body:JSON.stringify(single?profile:[profile])});
+ });
  await page.route('**/rest/v1/keiko_app_state**',route=>route.fulfill({status:200,headers,body:JSON.stringify({
    payload:{},revision:0
  })}));
