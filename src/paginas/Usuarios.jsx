@@ -24,12 +24,6 @@ export default function Usuarios(){
    setMessage('Empleado creado en Supabase Auth.');
   }catch(e){setMessage('Error: '+e.message)}finally{setBusy(false)}
  };
- const legacyAdd=()=>{
-  if(!name.trim()||!username.trim()||password.length<10||duplicate)return;
-  update(s=>{s.users.push({id:uid(),name:name.trim(),username:username.trim(),password,role:'employee',active:true,permissions:[...permissions],specialAuthorization:special});return s;});
-  setName('');setUsername('');setPassword('');setPermissions([]);setSpecial(false);
-  setMessage('');
- };
  const selectedUser=db.users.find(u=>u.id===selected);
  return <><Heading title="Usuarios y permisos" subtitle="Cada empleado tiene permisos individuales, sin selector de roles."/>
  <div className="two-cols"><section className="panel"><h2>Usuarios registrados</h2>
