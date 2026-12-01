@@ -5,7 +5,7 @@
 
 export const SEED = {
   users: [
-    { id: 'u-owner', name: 'Propietario', username: 'dueno', password: 'demo123', role: 'owner', active: true },
+    { id: 'u-owner', name: 'Propietario', username: 'dueno', role: 'owner', active: true },
   ],
 
   settings: {
