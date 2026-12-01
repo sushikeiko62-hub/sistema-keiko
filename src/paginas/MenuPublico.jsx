@@ -2,7 +2,8 @@
  * Menú público por mesa o delivery; carrito y pedidos.
  * Las funciones están separadas y comentadas para poder modificarlas con facilidad.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { supabase } from '../servicios/supabase';
 import { useParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import logoKeiko from '../assets/keiko-logo.png';
@@ -11,7 +12,34 @@ import { Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Com
 // MENÚ PÚBLICO: carrito y pedidos de mesa o delivery.
 export default function PublicMenu({ delivery = false }) {
     const { tableId } = useParams();
-    const { db, submitOrder, editOrder, cancelOrder } = useApp();
+    const { db: privateDb, submitOrder, editOrder, cancelOrder } = useApp();
+    const [board,setBoard]=useState(null);
+    const [loadingBoard,setLoadingBoard]=useState(true);
+    useEffect(()=>{
+        let alive=true;
+        let fetching=false;
+        const load=async()=>{
+            if(fetching)return;
+            fetching=true;
+            try {
+                if(!supabase)throw Error('No se configuró Supabase');
+                const {data,error}=await supabase.from('keiko_public_board')
+                  .select('business_name,whatsapp,products,tables').eq('id','primary').maybeSingle();
+                if(error)throw error;
+                if(alive)setBoard(data||null);
+            } catch(e) {
+                if(alive)setMessage('El menú no pudo actualizarse: '+e.message);
+            } finally {
+                fetching=false;
+                if(alive)setLoadingBoard(false);
+            }
+        };
+        load();
+        const timer=setInterval(load,30000);
+        return()=>{alive=false;clearInterval(timer);};
+    },[]);
+    const db=board?{...privateDb,products:board.products||[],tables:board.tables||[],
+      settings:{...privateDb.settings,businessName:board.business_name||'SUSHI KEIKO',whatsapp:board.whatsapp||''}}:privateDb;
     const table = db.tables.find(t => t.id === tableId && t.active);
     const [items, setItems] = useState([]);
     const [submitted, setSubmitted] = useState(null);
@@ -63,6 +91,8 @@ export default function PublicMenu({ delivery = false }) {
             setMessage(String(e));
         }
     };
+    if (loadingBoard)
+        return <div className="public-error">Cargando el menú de Sushi Keiko...</div>;
     if (!delivery && !table)
         return <div className="public-error"><img src={logoKeiko} className="public-error-logo" alt="Logo de Sushi Keiko" />Mesa no disponible o QR inválido. Contacta al personal.</div>;
     return <div className="public-app">
@@ -169,7 +199,7 @@ export default function PublicMenu({ delivery = false }) {
                   {message && <p className="feedback">
                     {message}
                   </p>}
-                  <p className="help">Precios de demostración, sujetos a confirmación.</p>
+                  <p className="help">Precios mostrados por el restaurante; confirma disponibilidad y pago antes de retirar.</p>
                 </aside>
               </div>
             </div>;
