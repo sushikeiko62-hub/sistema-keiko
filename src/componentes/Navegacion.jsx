@@ -146,7 +146,7 @@ export default function Shell() {
               <small>{user.role==='owner'?'Dueño':'Empleado'}</small>
             </div>
           </div>
-          <button className="nav-link logout" onClick={() => { logout(); navigate('/'); }}>
+          <button className="nav-link logout" onClick={async () => { try { await logout(); navigate('/'); } catch (e) { console.error('No se pudo cerrar sesión sin guardar los datos.'); } }}>
             <LogOut size={18} /> Cerrar sesión
           </button>
         </div>
