@@ -43,10 +43,14 @@ export default function PublicMenu({ delivery = false }) {
     const submit = () => {
         if (!table)
             return;
-        const o = submitOrder(items, 'mesa', table.id);
-        setSubmitted(o);
-        setEditing(false);
-        setMessage('Pedido enviado al cajero; pendiente de pago.');
+        try {
+            const o = submitOrder(items, 'mesa', table.id);
+            setSubmitted(o);
+            setEditing(false);
+            setMessage('Pedido enviado al cajero; pendiente de pago.');
+        } catch(e) {
+            setMessage('No se pudo enviar el pedido: ' + e.message);
+        }
     };
     const modify = (next) => {
         if (!activeSubmitted || activeSubmitted.status !== 'pending')
