@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import { ExternalLink, Settings } from 'lucide-react';
-import { moneyBs, useApp, KEY } from '../store';
+import { moneyBs, useApp } from '../store';
+import { supabase } from '../servicios/supabase';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading } from '../componentes/Comunes';
-import Autorizacion from '../componentes/Autorizacion';
 function SettingsPanel() {
   const { db, update, syncBcvRate, bcvStatus, bcvError } = useApp();
   const [form, setForm] = useState(() => ({
@@ -40,7 +40,7 @@ function SettingsPanel() {
       }}>
         Guardar configuración
       </button>
-      {saved && <p className="feedback">Configuración guardada.</p>}
+      {saved && <p className="feedback">Cambio registrado; verifica que la sincronización termine sin errores.</p>}
 
       <div className="bcv-settings-card">
         <div className="panel-header">
@@ -71,28 +71,28 @@ function SettingsPanel() {
 
 
 export default function Configuraciones(){
- const {db,update}=useApp();
- const [pendiente,setPendiente]=useState(null);
- const [mensaje,setMensaje]=useState('');
- const exportar=()=>{const blob=new Blob([JSON.stringify({version:'sushi-keiko-v4-local',fecha:new Date().toISOString(),datos:db},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='sushi-keiko-respaldo-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);};
- const importar=async(file)=>{try{const raw=JSON.parse(await file.text());if(!raw?.datos || !Array.isArray(raw.datos.users)||!Array.isArray(raw.datos.orders))throw Error('Formato incompatible');setPendiente({tipo:'restaurar',datos:raw.datos});setMensaje('');}catch(e){setMensaje('No se pudo leer el respaldo: '+e.message);}};
- return <><Heading title="Configuraciones" subtitle="Ajustes del restaurante, reinicio y respaldo manual de demostración."/>
- <section className="panel narrow"><h2>Estado de la nube</h2>
- <p className="help"><strong>Sin conexión a PostgreSQL.</strong> Este ZIP contiene la estructura SQL y las instrucciones de integración, pero todavía no transmite pedidos, usuarios o nómina a una base de datos real.</p>
- <p className="help">La versión en línea usará autenticación segura, permisos por sucursal, sincronización y respaldos cifrados independientes.</p>
- </section>
- <SettingsPanel/>
- <section className="panel narrow"><h2>Copias de seguridad</h2>
- <p className="help">Descarga un respaldo JSON de los datos locales. No reemplaza los respaldos automáticos independientes de PostgreSQL y archivos en la nube.</p>
- <div className="row"><button className="btn primary" onClick={exportar}>Descargar respaldo local</button></div>
- <label>Importar respaldo local (requiere autorización)<input type="file" accept="application/json,.json" onChange={e=>{const file=e.target.files?.[0];if(file)importar(file);e.target.value='';}}/></label>
- </section>
- <section className="panel narrow"><h2>Reiniciar datos de demostración</h2>
- <p className="help">Acción destructiva solo para pruebas. No reinicia una caja real ni restablece datos de producción.</p>
- <button className="btn muted" onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
- {mensaje&&<p className="feedback">{mensaje}</p>}
- {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña de un dueño o administrador.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
-   if(pendiente.tipo==='reiniciar'){[KEY,'sushi-keiko-prototype-v2','sushi-keiko-prototype-v1','koi-sushi-prototype-v1'].forEach(k=>localStorage.removeItem(k));window.location.reload();}
-   else {localStorage.setItem(KEY,JSON.stringify(pendiente.datos));window.location.reload();}
- }}/>}</>;
+  const {db, syncError, user}=useApp();
+  const [mensaje,setMensaje]=useState('');
+  const exportar=()=>{
+    if(user?.role!=='owner'){setMensaje('El respaldo solo está disponible para el dueño.');return;}
+    const seguro={...db,users:(db.users||[]).map(({password,...u})=>u)};
+    const blob=new Blob([JSON.stringify({version:'sushi-keiko-v4-cloud',fecha:new Date().toISOString(),datos:seguro},null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='sushi-keiko-respaldo-'+new Date().toISOString().slice(0,10)+'.json';
+    a.click();URL.revokeObjectURL(url);
+    setMensaje('Se descargó una copia manual. Guárdala en un lugar privado.');
+  };
+  return <><Heading title="Configuraciones" subtitle="Datos del negocio, conexión con Supabase y respaldos manuales."/>
+    <section className="panel narrow"><h2>Estado de almacenamiento</h2>
+      <p className="help">{!supabase?'Supabase no está configurado en este entorno. Revisa las variables VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY.':syncError?'Existe un problema de sincronización. No realices más cambios hasta resolverlo.':'Cliente Supabase configurado. Los cambios del dueño se envían a la nube con control de revisión.'}</p>
+      {syncError&&<p role="alert" className="error">{syncError}</p>}
+      <p className="help">Ventas y caja necesitan completar la integración transaccional de PostgreSQL antes de usarse con dinero real.</p>
+    </section>
+    <SettingsPanel/>
+    <section className="panel narrow"><h2>Respaldo manual</h2>
+      <p className="help">Descarga una copia JSON de los datos de esta sesión. No reemplaza los respaldos independientes de la base de datos. Para evitar pérdidas y accesos indebidos, se ha deshabilitado restaurar o reiniciar todo el sistema desde el navegador.</p>
+      <button className="btn primary" onClick={exportar}>Descargar copia JSON</button>
+    </section>
+    {mensaje&&<p className="feedback" role="status">{mensaje}</p>}
+  </>;
 }
