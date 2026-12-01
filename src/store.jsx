@@ -1,16 +1,17 @@
-/**
- * LÓGICA Y DATOS LOCALES (store.jsx)
- * Mantiene una copia de la información en localStorage.
- * IMPORTANTE: localStorage NO sincroniza otros equipos ni es almacenamiento seguro.
- */
+/** Estado de interfaz de Keiko. Los cambios del dueño se sincronizan en Supabase con revision. */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { hayTasaVerificada, obtenerTasaBCV } from './servicios/tasaBCV';
 import { SEED } from './seed';
 import {supabase,iniciarSesion,cerrarSesion,leerEstadoPropietario,guardarEstadoPropietario} from './servicios/supabase';
 import { permisoUsuario } from './permisos';
 
-// CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
-const fresh = () => JSON.parse(JSON.stringify(SEED));
+// Instalación nueva: jamás rellenar ventas, existencias o precios con datos ficticios.
+const fresh = () => {
+  const base = JSON.parse(JSON.stringify(SEED));
+  return { ...base, users: [], products: [], ingredients: [], tables: [],
+    orders: [], sessions: [], stockMovements: [], employees: [], employeePurchases: [],
+    attendance: [], payroll: [], authorizations: [], trips: [], extraTrips: [], branchStocks: {} };
+};
 
 // IDENTIFICADORES: crea códigos locales para nuevos registros.
 export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
@@ -137,17 +138,25 @@ export function AppProvider({ children }) {
   const revision=useRef(null);
   const ready=useRef(false);
   const remoteUser=useRef(null);
+  const editVersion=useRef(0);
+  const savedVersion=useRef(0);
+  const saveQueue=useRef(Promise.resolve());
   useEffect(()=>{
     let mounted=true;
     async function boot(){
       try{
         if(!supabase)throw Error('Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en Netlify.');
-        const {data:{user},error}=await supabase.auth.getUser();if(error)throw error;
+        const {data:{session},error:sessionError}=await supabase.auth.getSession();
+        if(sessionError)throw sessionError;
+        if(!session){if(mounted)setUserId(null);return;}
+        const {data:{user},error}=await supabase.auth.getUser();
+        if(error)throw error;
         if(!user){if(mounted)setUserId(null);return;}
         const {data:profile,error:pe}=await supabase.from('profiles').select('id,full_name,role,active,permissions,special_authorization').eq('id',user.id).single();
         if(pe||!profile?.active)throw Error('Usuario sin perfil activo');
+        if(profile.role!=='owner')throw Error('El acceso del personal requiere activar las operaciones seguras del servidor; no se cargarán datos de prueba.');
         const remote=await leerEstadoPropietario();
-        if(mounted){remoteUser.current=profile;revision.current=remote?.revision??null;setDb(normalizeData(remote?.payload||fresh()));setUserId(user.id);ready.current=true;}
+        if(mounted){remoteUser.current=profile;revision.current=remote?.revision??null;setDb(normalizeData(remote?.payload||fresh()));setUserId(user.id);editVersion.current=0;savedVersion.current=0;ready.current=true;}
       }catch(e){if(mounted)setSyncError(e.message)}finally{if(mounted)setLoading(false)}
     }boot();return()=>{mounted=false};
   },[]);
@@ -155,7 +164,7 @@ export function AppProvider({ children }) {
   const [bcvError, setBcvError] = useState('');
   const rateRequest = useRef(null);
 
-  // SINCRONIZACIÓN BCV: actualiza la tasa automáticamente y la guarda en localStorage.
+  // SINCRONIZACIÓN BCV: consulta la tasa sin simular persistencia local.
   // Si no hay conexión, conserva la última tasa verificada y muestra el aviso de error.
   const syncBcvRate = () => {
     if (rateRequest.current) return rateRequest.current;
@@ -193,28 +202,69 @@ export function AppProvider({ children }) {
       window.removeEventListener('focus', onFocus);
     };
   }, []);
+  // Las escrituras se serializan; cada operación usa control optimista de revisión.
+  // No se crea ningún registro remoto al iniciar sesión ni durante la hidratación.
+  const safePayload = state => ({
+    ...state, users: (state.users||[]).map(({password,...safeUser}) => safeUser)
+  });
   useEffect(()=>{
-    if(!ready.current||!userId)return;
-    const timer=setTimeout(async()=>{
-      try{revision.current=await guardarEstadoPropietario({...db,users:(db.users||[]).map(({password,...safeUser})=>safeUser)},revision.current);setSyncError('')}
-      catch(e){setSyncError('No se pudo guardar en Supabase: '+e.message)}
+    if(!ready.current || !userId || editVersion.current<=savedVersion.current)return;
+    const version=editVersion.current;
+    const snapshot=safePayload(db);
+    const timer=setTimeout(()=>{
+      saveQueue.current=saveQueue.current.then(async()=>{
+        if(!ready.current || version<=savedVersion.current)return;
+        try {
+          revision.current=await guardarEstadoPropietario(snapshot,revision.current);
+          savedVersion.current=version;
+          setSyncError('');
+        } catch(e) {
+          ready.current=false; // Bloquea nuevos cambios hasta resolver el conflicto.
+          setSyncError('GUARDADO BLOQUEADO: cambios no sincronizados. '+e.message+' No sigas operando; recarga y verifica la información.');
+        }
+      });
     },500);
     return()=>clearTimeout(timer);
   },[db,userId]);
-  const update=fn=>setDb(prev=>fn(structuredClone(prev)));
+  const update=fn=>{
+    if(!ready.current || remoteUser.current?.role!=='owner')throw Error('No se puede modificar información sin sesión de dueño y sincronización activa.');
+    editVersion.current+=1;
+    setDb(prev=>fn(structuredClone(prev)));
+  };
   const user=userId&&remoteUser.current?{
     id:remoteUser.current.id,name:remoteUser.current.full_name||'Empleado',
     role:remoteUser.current.role,active:remoteUser.current.active,
     permissions:remoteUser.current.permissions||[],specialAuthorization:remoteUser.current.special_authorization
   }:null;
   const login=async(email,password)=>{
-    setSyncError('');const profile=await iniciarSesion(email,password);
+    setSyncError('');
+    const profile=await iniciarSesion(email,password);
+    if(profile.role!=='owner') {
+      await cerrarSesion();
+      throw Error('La sesión del personal necesita operaciones servidor habilitadas. No se permitirá trabajar con datos ficticios.');
+    }
     const remote=await leerEstadoPropietario();
     remoteUser.current=profile;revision.current=remote?.revision??null;
+    editVersion.current=0;savedVersion.current=0;
     setDb(normalizeData(remote?.payload||fresh()));ready.current=true;setUserId(profile.id);
     return true;
   };
-  const logout=async()=>{ready.current=false;await cerrarSesion();remoteUser.current=null;revision.current=null;setUserId(null);setDb(loadDb());};
+  const logout=async()=>{
+    // Al cerrar sesión se vacía cualquier cola de escrituras antes de destruir la sesión.
+    await saveQueue.current;
+    if(ready.current && editVersion.current>savedVersion.current){
+      try {
+        revision.current=await guardarEstadoPropietario(safePayload(db),revision.current);
+        savedVersion.current=editVersion.current;
+      }catch(e){
+        setSyncError('No se pudo guardar antes de salir: '+e.message);
+        throw e;
+      }
+    }
+    ready.current=false;
+    await cerrarSesion();
+    remoteUser.current=null;revision.current=null;setUserId(null);setDb(loadDb());
+  };
   const validateManager=()=>null;
   const authorize=()=>false; // Autorizaciones requieren verificación de credenciales en servidor.
   const activeSession=db.sessions.find(s=>!s.closedAt&&s.branchId===(db.settings.activeBranchId||'central'));
