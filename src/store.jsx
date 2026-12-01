@@ -6,16 +6,10 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { hayTasaVerificada, obtenerTasaBCV } from './servicios/tasaBCV';
 import { SEED } from './seed';
+import {supabase,iniciarSesion,cerrarSesion,leerEstadoPropietario,guardarEstadoPropietario} from './servicios/supabase';
 import { permisoUsuario } from './permisos';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
-export const KEY = 'sushi-keiko-prototype-v3';
-const LEGACY_KEYS = [
-  'sushi-keiko-prototype-v2',
-  'sushi-keiko-prototype-v1',
-  'koi-sushi-prototype-v1'
-];
-
 const fresh = () => JSON.parse(JSON.stringify(SEED));
 
 // IDENTIFICADORES: crea códigos locales para nuevos registros.
@@ -124,21 +118,7 @@ function normalizeData(data) {
   return merged;
 }
 
-function loadDb() {
-  try {
-    const current = localStorage.getItem(KEY);
-    if (current) return normalizeData(JSON.parse(current));
-
-    for (const legacyKey of LEGACY_KEYS) {
-      const oldValue = localStorage.getItem(legacyKey);
-      if (oldValue) return normalizeData(JSON.parse(oldValue));
-    }
-
-    return normalizeData(fresh());
-  } catch {
-    return normalizeData(fresh());
-  }
-}
+function loadDb(){return normalizeData(fresh());}
 
 const Ctx = createContext(null);
 
@@ -150,7 +130,27 @@ export const useApp = () => {
 
 // ESTADO GENERAL: comparte pedidos, usuarios, caja, inventario y productos entre pantallas.
 export function AppProvider({ children }) {
-  const [db, setDb] = useState(loadDb);
+  const [db,setDb]=useState(loadDb);
+  const [userId,setUserId]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [syncError,setSyncError]=useState('');
+  const revision=useRef(null);
+  const ready=useRef(false);
+  const remoteUser=useRef(null);
+  useEffect(()=>{
+    let mounted=true;
+    async function boot(){
+      try{
+        if(!supabase)throw Error('Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en Netlify.');
+        const {data:{user},error}=await supabase.auth.getUser();if(error)throw error;
+        if(!user){if(mounted)setUserId(null);return;}
+        const {data:profile,error:pe}=await supabase.from('profiles').select('id,full_name,role,active,permissions,special_authorization').eq('id',user.id).single();
+        if(pe||!profile?.active)throw Error('Usuario sin perfil activo');
+        const remote=await leerEstadoPropietario();
+        if(mounted){remoteUser.current=profile;revision.current=remote?.revision??null;setDb(normalizeData(remote?.payload||fresh()));setUserId(user.id);ready.current=true;}
+      }catch(e){if(mounted)setSyncError(e.message)}finally{if(mounted)setLoading(false)}
+    }boot();return()=>{mounted=false};
+  },[]);
   const [bcvStatus, setBcvStatus] = useState('consultando');
   const [bcvError, setBcvError] = useState('');
   const rateRequest = useRef(null);
@@ -193,44 +193,31 @@ export function AppProvider({ children }) {
       window.removeEventListener('focus', onFocus);
     };
   }, []);
-  const [userId, setUserId] = useState(() => sessionStorage.getItem('sushi-keiko-user') || sessionStorage.getItem('koi-user'));
-
-  useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(db));
-  }, [db]);
-
-  const update = (fn) => setDb(prev => fn(structuredClone(prev)));
-  const user = db.users.find(u => u.id === userId && u.active) || null;
-
-  // INICIO DE SESIÓN: valida las credenciales de demostración guardadas localmente.
-  const login = (username, password) => {
-    const found = db.users.find(u => u.active && u.username === username.trim() && u.password === password);
-    if (!found) return false;
-    setUserId(found.id);
-    sessionStorage.setItem('sushi-keiko-user', found.id);
+  useEffect(()=>{
+    if(!ready.current||!userId)return;
+    const timer=setTimeout(async()=>{
+      try{revision.current=await guardarEstadoPropietario(db,revision.current);setSyncError('')}
+      catch(e){setSyncError('No se pudo guardar en Supabase: '+e.message)}
+    },500);
+    return()=>clearTimeout(timer);
+  },[db,userId]);
+  const update=fn=>setDb(prev=>fn(structuredClone(prev)));
+  const user=userId&&remoteUser.current?{
+    id:remoteUser.current.id,name:remoteUser.current.full_name||'Empleado',
+    role:remoteUser.current.role,active:remoteUser.current.active,
+    permissions:remoteUser.current.permissions||[],specialAuthorization:remoteUser.current.special_authorization
+  }:null;
+  const login=async(email,password)=>{
+    setSyncError('');const profile=await iniciarSesion(email,password);
+    const remote=await leerEstadoPropietario();
+    remoteUser.current=profile;revision.current=remote?.revision??null;
+    setDb(normalizeData(remote?.payload||fresh()));ready.current=true;setUserId(profile.id);
     return true;
   };
-
-  // SALIDA: cierra la sesión del usuario en este navegador.
-  const logout = () => {
-    setUserId(null);
-    sessionStorage.removeItem('sushi-keiko-user');
-    sessionStorage.removeItem('koi-user');
-  };
-
-  // Validación local SOLO para demostración. En línea requiere Supabase Auth + servidor.
-  const validateManager = (username, password) => db.users.find(u =>
-    u.active && ['owner','admin'].includes(u.role) && u.username === username.trim() && u.password === password) || null;
-  const authorize = (username,password,action,details={}) => {
-    const manager=validateManager(username,password);
-    if(!manager) return false;
-    update(s=>{
-      s.authorizations.unshift({id:uid(),at:new Date().toISOString(),actorId:user?.id,managerId:manager.id,action,details});
-      return s;
-    });
-    return true;
-  };
-  const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
+  const logout=async()=>{ready.current=false;await cerrarSesion();remoteUser.current=null;revision.current=null;setUserId(null);setDb(loadDb());};
+  const validateManager=()=>null;
+  const authorize=()=>false; // Autorizaciones requieren verificación de credenciales en servidor.
+  const activeSession=db.sessions.find(s=>!s.closedAt&&s.branchId===(db.settings.activeBranchId||'central'));
 
   // CREAR PEDIDO: lo registra como pendiente de pago.
   const submitOrder = (items, origin, tableId, customer, address) => {
@@ -368,7 +355,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError }}>
+  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, loading, syncError }}>
     {children}
   </Ctx.Provider>;
 }
