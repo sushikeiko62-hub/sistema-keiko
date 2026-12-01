@@ -12,7 +12,10 @@ import { Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Com
 // MENÚ PÚBLICO: carrito y pedidos de mesa o delivery.
 export default function PublicMenu({ delivery = false }) {
     const { tableId } = useParams();
-    const { db: privateDb, submitOrder, editOrder, cancelOrder } = useApp();
+    const { db: privateDb } = useApp();
+    const [resolvedTable,setResolvedTable]=useState(null);
+    const [loadingTable,setLoadingTable]=useState(!delivery);
+    const [busy,setBusy]=useState(false);
     const [board,setBoard]=useState(null);
     const [loadingBoard,setLoadingBoard]=useState(true);
     useEffect(()=>{
@@ -24,7 +27,7 @@ export default function PublicMenu({ delivery = false }) {
             try {
                 if(!supabase)throw Error('No se configuró Supabase');
                 const {data,error}=await supabase.from('keiko_public_board')
-                  .select('business_name,whatsapp,products,tables').eq('id','primary').maybeSingle();
+                  .select('business_name,whatsapp,products,tables,orders').eq('id','primary').maybeSingle();
                 if(error)throw error;
                 if(alive)setBoard(data||null);
             } catch(e) {
@@ -38,9 +41,25 @@ export default function PublicMenu({ delivery = false }) {
         const timer=setInterval(load,30000);
         return()=>{alive=false;clearInterval(timer);};
     },[]);
+    useEffect(()=>{
+        if(delivery){setLoadingTable(false);return;}
+        let alive=true;
+        const lookup=async()=>{
+            try {
+                if(!supabase)throw Error('Supabase sin configurar');
+                const {data,error}=await supabase.rpc('keiko_public_lookup_table',{p_token:tableId});
+                if(error)throw error;
+                if(alive)setResolvedTable(data||null);
+            }catch(e){if(alive)setMessage('No se pudo validar el QR: '+e.message);}
+            finally{if(alive)setLoadingTable(false);}
+        };
+        lookup();
+        return()=>{alive=false;};
+    },[delivery,tableId]);
     const db=board?{...privateDb,products:board.products||[],tables:board.tables||[],
+      orders:board.orders||[],
       settings:{...privateDb.settings,businessName:board.business_name||'SUSHI KEIKO',whatsapp:board.whatsapp||''}}:privateDb;
-    const table = db.tables.find(t => t.id === tableId && t.active);
+    const table=resolvedTable;
     const [items, setItems] = useState([]);
     const [submitted, setSubmitted] = useState(null);
     const [name, setName] = useState('');
@@ -50,7 +69,7 @@ export default function PublicMenu({ delivery = false }) {
     const [message, setMessage] = useState('');
     const [editing, setEditing] = useState(false);
     const total = items.reduce((s, i) => s + i.price * i.qty, 0);
-    const activeSubmitted = submitted && db.orders.find(o => o.id === submitted.id);
+    const activeSubmitted = submitted && (db.orders.find(o => o.id === submitted.id) || submitted);
     const categories = ['Todos', ...new Set(db.products.map(p => p.category))];
     // MENSAJE PERSONALIZADO: incluye nombre, dirección, pago, cantidades y total.
     const whatsappMessage = `Hola, mi nombre es ${name}. Quisiera hacer un pedido de delivery:\n\n${items.map(i => `• ${i.qty} × ${i.name}: ${money(i.qty * i.price)}`).join('\n')}\n\nSubtotal: ${money(total)} (envío por confirmar)\nDirección corta: ${address}\nMétodo de pago preferido: ${payment}\n\n¿Me confirman disponibilidad, costo de envío y pago?`;
@@ -67,31 +86,55 @@ export default function PublicMenu({ delivery = false }) {
         window.open(`https://wa.me/${db.settings.whatsapp}?text=${encodeURIComponent(whatsappMessage)}`, '_blank', 'noopener,noreferrer');
         setMessage('Se abrió WhatsApp. Pulsa enviar allí para completar la solicitud.');
     };
-    // QR: el cliente crea una orden pendiente para que cobre la cajera.
-    const submit = () => {
-        if (!table)
-            return;
+    // Pedidos QR: el servidor valida token, precios y cantidades antes de guardarlos.
+    const submit = async () => {
+        if (!table || busy || !items.length) return;
+        setBusy(true);setMessage('');
         try {
-            const o = submitOrder(items, 'mesa', table.id);
-            setSubmitted(o);
+            const receipt=crypto.randomUUID();
+            const {data,error}=await supabase.rpc('keiko_public_submit_order',{
+                p_token:tableId,
+                p_items:items.map(i=>({productId:i.productId,qty:i.qty})),
+                p_receipt:receipt
+            });
+            if(error)throw error;
+            setSubmitted(data);
+            setItems(data.items);
             setEditing(false);
-            setMessage('Pedido enviado al cajero; pendiente de pago.');
-        } catch(e) {
-            setMessage('No se pudo enviar el pedido: ' + e.message);
-        }
+            setMessage('Pedido guardado en Supabase. Pendiente de confirmación y pago en caja.');
+        }catch(e){setMessage('No se pudo enviar el pedido: '+e.message);}
+        finally{setBusy(false);}
     };
-    const modify = (next) => {
-        if (!activeSubmitted || activeSubmitted.status !== 'pending')
-            return;
+    const modify = async next => {
+        if (!submitted || activeSubmitted?.status !== 'pending' || busy) return;
+        setBusy(true);setMessage('');
         try {
-            editOrder(activeSubmitted.id, next);
-            setItems(next);
-        }
-        catch (e) {
-            setMessage(String(e));
-        }
+            const {data,error}=await supabase.rpc('keiko_public_modify_order',{
+                p_receipt:submitted.editToken,
+                p_items:next.map(i=>({productId:i.productId,qty:i.qty})),
+                p_cancel:false
+            });
+            if(error)throw error;
+            setSubmitted(data);
+            setItems(data.items);
+            setMessage('Cambios guardados en el pedido.');
+        }catch(e){setMessage('No se pudo editar: '+e.message);}
+        finally{setBusy(false);}
     };
-    if (loadingBoard)
+    const cancel = async () => {
+        if(!submitted || busy) return;
+        setBusy(true);setMessage('');
+        try{
+            const {error}=await supabase.rpc('keiko_public_modify_order',{
+                p_receipt:submitted.editToken,p_items:[],p_cancel:true
+            });
+            if(error)throw error;
+            setSubmitted(null);setItems([]);setEditing(false);
+            setMessage('Pedido cancelado antes del pago.');
+        }catch(e){setMessage('No se pudo cancelar: '+e.message);}
+        finally{setBusy(false);}
+    };
+    if (loadingBoard || loadingTable)
         return <div className="public-error">Cargando el menú de Sushi Keiko...</div>;
     if (!delivery && !table)
         return <div className="public-error"><img src={logoKeiko} className="public-error-logo" alt="Logo de Sushi Keiko" />Mesa no disponible o QR inválido. Contacta al personal.</div>;
@@ -179,11 +222,7 @@ export default function PublicMenu({ delivery = false }) {
                         {editing ? 'Terminar edición' : 'Editar pedido'}
                       </button>
                       <button className="btn danger-outline full" onClick={() => {
-                        if (window.confirm('¿Cancelar pedido pendiente?')) {
-                        cancelOrder(activeSubmitted.id, 'Cancelado por cliente');
-                        setSubmitted(null);
-                        setItems([]);
-                    }
+                        if (window.confirm('¿Cancelar pedido pendiente?')) cancel();
                     }}>Cancelar pedido</button>
                     </> : <>
                       <p className="help">Pago confirmado. Este pedido está bloqueado. Puedes realizar un nuevo pedido adicional.</p>
@@ -192,8 +231,8 @@ export default function PublicMenu({ delivery = false }) {
                         setItems([]);
                     }}>Nuevo pedido adicional</button>
                     </>}
-                  </> : <button className="btn primary full" disabled={!items.length} onClick={submit}>
-                    Enviar pedido a caja
+                  </> : <button className="btn primary full" disabled={!items.length || busy} onClick={submit}>
+                    {busy ? 'Enviando...' : 'Enviar pedido a caja'}
                     <ArrowRight size={16}/>
                   </button>}
                   {message && <p className="feedback">
