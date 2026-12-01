@@ -90,7 +90,7 @@ export default function Configuraciones(){
     </section>
     <SettingsPanel/>
     <section className="panel narrow"><h2>Respaldo manual</h2>
-      <p className="help">Descarga una copia JSON de los datos de esta sesión. No reemplaza los respaldos independientes de la base de datos. Para evitar pérdidas y accesos indebidos, se ha deshabilitado restaurar o reiniciar todo el sistema desde el navegador.</p>
+      <p className="help">Descarga una copia JSON de los datos de esta sesión. Supabase tiene programada una instantánea interna diaria a las 03:00 (hora de Venezuela), con retención de 60 días. Estas instantáneas están dentro de la misma base y NO sustituyen respaldos independientes. Para evitar pérdidas y accesos indebidos, se ha deshabilitado restaurar o reiniciar todo el sistema desde el navegador.</p>
       <button className="btn primary" onClick={exportar}>Descargar copia JSON</button>
     </section>
     {mensaje&&<p className="feedback" role="status">{mensaje}</p>}
