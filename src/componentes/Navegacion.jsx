@@ -2,7 +2,7 @@
  * NAVEGACIÓN Y ACCESO
  * Lista de opciones del menú, inicio de sesión y estructura general.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
 import { canAccess, moneyBs, useApp } from '../store';
@@ -84,9 +84,14 @@ function Login() {
 
 export default function Shell() {
   const { db, user, logout, bcvStatus, loading, syncError } = useApp();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 780);
   const location = useLocation();
   const navigate = useNavigate();
+  useEffect(() => {
+    const onEscape = event => { if (event.key === 'Escape') setSidebarOpen(false); };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, []);
 
   if(loading)return <div className="login-screen">Conectando con Supabase...</div>;
   if(!user)return <Login />;
@@ -101,14 +106,14 @@ export default function Shell() {
 
   return (
     <div className={'app-shell ' + (sidebarOpen ? 'sidebar-open' : 'sidebar-collapsed')}>
-      <aside className={'sidebar ' + (sidebarOpen ? 'show' : 'hide')}>
+      <aside id="keiko-navigation" className={'sidebar ' + (sidebarOpen ? 'show' : 'hide')}>
         <div className="brand">
           <img src={logoKeiko} alt="Keiko Sushi CCS" className="brand-logo" />
           <div className="brand-copy">
             <strong>KEIKO <span>SUSHI CCS</span></strong>
             <small>RESTAURANT OS</small>
           </div>
-          <button className="icon-button close-nav" onClick={() => setSidebarOpen(false)} title="Cerrar menú lateral">
+          <button className="icon-button close-nav" onClick={() => setSidebarOpen(false)} title="Cerrar menú lateral" aria-label="Cerrar menú lateral">
             <X size={20} />
           </button>
         </div>
@@ -119,7 +124,7 @@ export default function Shell() {
             <button
               type="button"
               key={n.id}
-              onClick={() => navigate('/' + n.id)}
+              onClick={() => { navigate('/' + n.id); if (window.innerWidth <= 780) setSidebarOpen(false); }}
               className={'nav-link ' + (path === n.id ? 'selected' : '')}
             >
               <n.icon size={19} />
@@ -147,11 +152,12 @@ export default function Shell() {
         </div>
       </aside>
 
+      {sidebarOpen && <button type="button" className="nav-backdrop" aria-label="Cerrar menú" onClick={() => setSidebarOpen(false)} />}
       <div className="workspace">
         <header className="topbar">
           <div className="topbar-left">
             <img className="topbar-logo" src={logoKeiko} alt="Logo de Sushi Keiko" />
-            <button className="icon-button menu-toggle" onClick={() => setSidebarOpen(v => !v)} aria-label="Abrir o cerrar menú">
+            <button className="icon-button menu-toggle" onClick={() => setSidebarOpen(v => !v)} aria-expanded={sidebarOpen} aria-controls="keiko-navigation" aria-label="Abrir o cerrar menú">
               <Menu size={23} />
             </button>
             <div className="breadcrumbs">
@@ -165,7 +171,7 @@ export default function Shell() {
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
               BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
-            <span className="online"><i /> Supabase · conexión segura</span>
+            <span className={'online ' + (syncError ? 'connection-error' : '')}><i /> {syncError ? 'Sin sincronizar' : 'Supabase'}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
               <Bell size={19} />
               {readyCount > 0 && <span>{readyCount}</span>}
