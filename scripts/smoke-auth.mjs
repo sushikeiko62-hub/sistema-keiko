@@ -22,8 +22,8 @@ try {
    if(url.endsWith('/user'))return route.fulfill({status:200,headers,body:JSON.stringify(user)});
    return route.fulfill({status:200,headers,body:'{}'});
  });
- await page.route('**/rest/v1/profiles?**',route=>route.fulfill({status:200,headers,body:JSON.stringify(profile)}));
- await page.route('**/rest/v1/keiko_app_state?**',route=>route.fulfill({status:200,headers,body:JSON.stringify({
+ await page.route('**/rest/v1/profiles**',route=>route.fulfill({status:200,headers,body:JSON.stringify(profile)}));
+ await page.route('**/rest/v1/keiko_app_state**',route=>route.fulfill({status:200,headers,body:JSON.stringify({
    payload:{},revision:0
  })}));
  await page.route('**/rest/v1/**',route=>route.fulfill({status:200,headers,body:'[]'}));
@@ -32,7 +32,10 @@ try {
  await page.locator('input[type=email]').fill('prueba@example.invalid');
  await page.locator('input[type=password]').fill('contraseña-prueba-sin-uso');
  await page.getByRole('button',{name:'Iniciar sesión'}).click();
- await page.locator('.workspace main').waitFor({timeout:15000});
+ await page.waitForTimeout(1500);
+ if(!(await page.locator('.workspace main').count())){
+   throw new Error('No se entró al panel: '+(await page.locator('body').innerText()).slice(0,1000)+' | Errores: '+errors.join('; '));
+ }
  const routes=['principal','ventas','caja','menu','mesas','cocina','delivery',
    'sucursal','recetas','empleados','consumos','reportes','sucursales','usuarios','configuraciones'];
  for(const r of routes){
