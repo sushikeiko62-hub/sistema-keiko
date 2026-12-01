@@ -41,8 +41,12 @@ try {
    'sucursal','recetas','empleados','consumos','reportes','sucursales','usuarios','configuraciones'];
  for(const r of routes){
    console.log('Probando módulo:',r);
-   await page.goto('http://127.0.0.1:4173/'+r,{waitUntil:'domcontentloaded'});
-   await page.waitForTimeout(1200);
+   // La navegación SPA conserva una sesión simulada; no vuelve a pedir credenciales.
+   await page.evaluate(path=>{
+     history.pushState({},'',path);
+     window.dispatchEvent(new PopStateEvent('popstate'));
+   },'/'+r);
+   await page.waitForTimeout(250);
    if(!(await page.locator('.workspace main').count())){
      throw new Error('No cargó '+r+': '+(await page.locator('body').innerText()).slice(0,850)+' | JS: '+errors.join('; '));
    }
