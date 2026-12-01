@@ -226,6 +226,29 @@ export function AppProvider({ children }) {
     },500);
     return()=>clearTimeout(timer);
   },[db,userId]);
+  // Refresca cambios de otras cajas o pedidos QR cuando no hay ediciones sin guardar.
+  useEffect(()=>{
+    if(!supabase || !userId)return;
+    let cancelled=false;
+    let fetching=false;
+    const refresh=async()=>{
+      if(cancelled || fetching || !ready.current || editVersion.current!==savedVersion.current)return;
+      fetching=true;
+      try{
+        const remote=await leerEstadoPropietario();
+        if(!cancelled && ready.current && editVersion.current===savedVersion.current
+            && remote?.revision!=null && remote.revision!==revision.current){
+          revision.current=remote.revision;
+          setDb(normalizeData(remote.payload));
+        }
+      }catch(e){
+        if(!cancelled && ready.current)setSyncError('No se pudieron recibir los cambios de otros equipos: '+e.message);
+      }finally{fetching=false;}
+    };
+    refresh();
+    const timer=setInterval(refresh,4000);
+    return()=>{cancelled=true;clearInterval(timer);};
+  },[userId]);
   const update=fn=>{
     if(!ready.current || remoteUser.current?.role!=='owner')throw Error('No se puede modificar información sin sesión de dueño y sincronización activa.');
     editVersion.current+=1;
