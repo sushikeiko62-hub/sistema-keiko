@@ -25,3 +25,15 @@ jobs:
             echo 'Advertencia: referencia a contrasena de demo o escritura local'
             exit 1
           fi
+      - name: Preparar pruebas de navegador
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Revisar diseño en teléfono y escritorio
+        run: |
+          npm run preview -- --host 127.0.0.1 > /tmp/keiko-vite.log 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/smoke.mjs
