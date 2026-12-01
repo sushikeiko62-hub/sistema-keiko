@@ -196,7 +196,7 @@ export function AppProvider({ children }) {
   useEffect(()=>{
     if(!ready.current||!userId)return;
     const timer=setTimeout(async()=>{
-      try{revision.current=await guardarEstadoPropietario(db,revision.current);setSyncError('')}
+      try{revision.current=await guardarEstadoPropietario({...db,users:(db.users||[]).map(({password,...safeUser})=>safeUser)},revision.current);setSyncError('')}
       catch(e){setSyncError('No se pudo guardar en Supabase: '+e.message)}
     },500);
     return()=>clearTimeout(timer);
