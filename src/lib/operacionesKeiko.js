@@ -17,3 +17,15 @@ export async function cobrarPedido({ orderId, method, currency, amount, exchange
 export async function listarPedidos() {
   return unwrap(await client().from('orders').select('id,order_number,status,payment_status,created_at').order('created_at',{ ascending:false }).limit(100));
 }
+
+/** Abre una caja real; Supabase impide más de una caja abierta. */
+export async function abrirCaja({ usd = 0, ves = 0 } = {}) {
+  return unwrap(await client().rpc('open_cash_shift', { p_usd: usd, p_ves: ves }));
+}
+/** Crea un pedido de mostrador con precios oficiales del servidor. */
+export async function crearPedidoMostrador({ shiftId, items }) {
+  return unwrap(await client().rpc('create_counter_order', {
+    p_shift: shiftId,
+    p_items: items.map(item => ({ product_id: item.productId, quantity: item.quantity }))
+  }));
+}
