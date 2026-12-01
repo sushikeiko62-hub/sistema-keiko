@@ -4,9 +4,7 @@
  */
 
 export const SEED = {
-  users: [
-    { id: 'u-owner', name: 'Propietario', username: 'dueno', role: 'owner', active: true },
-  ],
+  users: [],
 
   settings: {
     businessName: 'SUSHI KEIKO',
