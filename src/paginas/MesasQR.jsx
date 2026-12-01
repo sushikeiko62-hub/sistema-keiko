@@ -4,6 +4,7 @@
  * Se puede agregar una mesa, pero NO hay opción de renombrarla.
  */
 import { ArrowRight, Plus, QrCode } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { uid, useApp } from '../store';
 import { Heading } from '../componentes/Comunes';
 
@@ -33,7 +34,7 @@ export default function Tables() {
       <div className="table-grid">
         {db.tables.map(t => {
           const url = t.qrToken ? `${window.location.origin}/pedido/${encodeURIComponent(t.qrToken)}` : null;
-          const qrUrl = url ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}` : null;
+
 
           return (
             <div className="panel table-card" key={t.id}>
@@ -41,7 +42,7 @@ export default function Tables() {
               <h2>{t.name}</h2>
               <span className="badge badge-approved">{url ? 'QR individual seguro' : 'Generar QR'}</span>
               <div className="qr-placeholder">
-                {qrUrl ? <img alt={`QR de ${t.name}`} src={qrUrl} /> : <p>Esta mesa requiere generar un nuevo código QR.</p>}
+                {url ? <QRCodeSVG value={url} size={180} level="H" includeMargin title={`QR seguro de ${t.name}`} /> : <p>Esta mesa requiere generar un nuevo código QR.</p>}
               </div>
               {url && <a className="btn muted full" href={url} target="_blank" rel="noreferrer">
                 Abrir menú de mesa <ArrowRight size={15} />
