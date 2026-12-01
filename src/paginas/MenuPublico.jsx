@@ -7,7 +7,7 @@ import { supabase } from '../servicios/supabase';
 import { useParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import logoKeiko from '../assets/keiko-logo.png';
-import { money, paymentOptions, useApp } from '../store';
+import { money, paymentOptions, uid, useApp } from '../store';
 import { Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 // MENÚ PÚBLICO: carrito y pedidos de mesa o delivery.
 export default function PublicMenu({ delivery = false }) {
@@ -91,7 +91,7 @@ export default function PublicMenu({ delivery = false }) {
         if (!table || busy || !items.length) return;
         setBusy(true);setMessage('');
         try {
-            const receipt=crypto.randomUUID();
+            const receipt=uid();
             const {data,error}=await supabase.rpc('keiko_public_submit_order',{
                 p_token:tableId,
                 p_items:items.map(i=>({productId:i.productId,qty:i.qty})),
