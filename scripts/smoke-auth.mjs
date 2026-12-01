@@ -40,8 +40,12 @@ try {
  const routes=['principal','ventas','caja','menu','mesas','cocina','delivery',
    'sucursal','recetas','empleados','consumos','reportes','sucursales','usuarios','configuraciones'];
  for(const r of routes){
+   console.log('Probando módulo:',r);
    await page.goto('http://127.0.0.1:4173/'+r,{waitUntil:'domcontentloaded'});
-   await page.locator('.workspace main').waitFor({timeout:15000});
+   await page.waitForTimeout(1200);
+   if(!(await page.locator('.workspace main').count())){
+     throw new Error('No cargó '+r+': '+(await page.locator('body').innerText()).slice(0,850)+' | JS: '+errors.join('; '));
+   }
    const state=await page.evaluate(()=>({
      width:window.innerWidth,scroll:document.documentElement.scrollWidth,
      text:document.querySelector('.workspace main')?.innerText.trim()||''
