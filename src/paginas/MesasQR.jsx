@@ -18,7 +18,7 @@ export default function Tables() {
     const nombre = `Mesa ${String(siguiente).padStart(2, '0')}`;
 
     update(s => {
-      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true, qrToken: crypto.randomUUID() });
+      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true, qrToken: uid() });
       return s;
     });
   };
@@ -50,7 +50,7 @@ export default function Tables() {
               {url && <button className="btn text full" onClick={() => navigator.clipboard.writeText(url)}>Copiar enlace</button>}
               <button className="btn muted full" onClick={() => {
                 if (!t.qrToken || window.confirm('¿Reemplazar el QR? El código anterior dejará de funcionar.')) {
-                  update(s => { const row=s.tables.find(x=>x.id===t.id); if(row)row.qrToken=crypto.randomUUID(); return s; });
+                  update(s => { const row=s.tables.find(x=>x.id===t.id); if(row)row.qrToken=uid(); return s; });
                 }
               }}>{t.qrToken?'Regenerar QR':'Generar QR seguro'}</button>
             </div>
