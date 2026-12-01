@@ -7,9 +7,10 @@ export default function Usuarios(){
  const [name,setName]=useState(''),[username,setUsername]=useState(''),[password,setPassword]=useState('');
  const [permissions,setPermissions]=useState([]),[special,setSpecial]=useState(false),[selected,setSelected]=useState('');
  const [message,setMessage]=useState('');
- const owner=user?.id==='u-owner'||user?.role==='owner';
+ const owner=user?.role==='owner';
  const duplicate=useMemo(()=>db.users.some(u=>u.username.toLowerCase()===username.trim().toLowerCase()),[db.users,username]);
  if(!owner)return <p>No tienes permiso para administrar cuentas.</p>;
+ return <><Heading title="Usuarios y permisos" subtitle="Gestión de cuentas con Supabase Auth"/><section className="panel"><h2>Creación de empleados temporalmente bloqueada</h2><p>Las cuentas nuevas deben crearse desde una función segura del servidor, nunca guardando contraseñas en el navegador ni en el estado compartido. Se está preparando el alta mediante Supabase Auth.</p></section></>;
  const add=()=>{
   if(!name.trim()||!username.trim()||password.length<10||duplicate)return;
   update(s=>{s.users.push({id:uid(),name:name.trim(),username:username.trim(),password,role:'employee',active:true,permissions:[...permissions],specialAuthorization:special});return s;});
