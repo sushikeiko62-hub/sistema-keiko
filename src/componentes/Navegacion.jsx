@@ -7,7 +7,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { Bell, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
 import { canAccess, moneyBs, useApp } from '../store';
 import { hayTasaVerificada } from '../servicios/tasaBCV';
-import { roles } from '../roles';
+
 import logoKeiko from '../assets/keiko-logo.png';
 import Dashboard from '../paginas/PanelPrincipal';
 import Sales from '../paginas/Ventas';
@@ -47,8 +47,8 @@ const nav = [
 function Login() {
   const { login } = useApp();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('dueno');
-  const [password, setPassword] = useState('demo123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   return (
@@ -62,18 +62,10 @@ function Login() {
         </h1>
         <p>Controla tu restaurante desde un solo lugar.</p>
 
-        <form onSubmit={e => {
-          e.preventDefault();
-          if (login(username, password)) {
-            navigate('/principal');
-            setError('');
-          } else {
-            setError('Usuario o clave incorrectos');
-          }
-        }}>
+        <form onSubmit={async e=>{e.preventDefault();try{await login(username,password);navigate('/principal');setError('')}catch(err){setError(err.message)}}}>
           <label>
-            Usuario
-            <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" />
+            Correo electrónico
+            <input value={username} onChange={e => setUsername(e.target.value)} type="email" autoComplete="username" />
           </label>
           <label>
             Contraseña
@@ -85,23 +77,19 @@ function Login() {
           </button>
         </form>
 
-        <div className="demo-credentials">
-          <strong>Accesos de demostración</strong>
-          <span>dueno · admin · cajero · sucursal · cocina</span>
-          <span>Contraseña de todos: <b>demo123</b></span>
-        </div>
       </div>
     </div>
   );
 }
 
 export default function Shell() {
-  const { db, user, logout, bcvStatus } = useApp();
+  const { db, user, logout, bcvStatus, loading, syncError } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const location = useLocation();
   const navigate = useNavigate();
 
-  if (!user) return <Login />;
+  if(loading)return <div className="login-screen">Conectando con Supabase...</div>;
+  if(!user)return <Login />;
 
   const path = location.pathname.split('/')[1] || 'principal';
   if (!canAccess(user, path)) {
@@ -150,7 +138,7 @@ export default function Shell() {
             <div className="avatar">{user.name[0]}</div>
             <div>
               <strong>{user.name}</strong>
-              <small>{roles[user.role]}</small>
+              <small>{user.role==='owner'?'Dueño':'Empleado'}</small>
             </div>
           </div>
           <button className="nav-link logout" onClick={() => { logout(); navigate('/'); }}>
@@ -177,7 +165,7 @@ export default function Shell() {
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
               BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
-            <span className="online"><i /> Demostración local · nube pendiente</span>
+            <span className="online"><i /> Supabase · conexión segura</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
               <Bell size={19} />
               {readyCount > 0 && <span>{readyCount}</span>}
@@ -187,6 +175,7 @@ export default function Shell() {
         </header>
 
         <main>
+          {syncError&&<div className="error" role="alert">{syncError}</div>}
           <Routes>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />
