@@ -11,6 +11,6 @@ export const PERMISOS_ROL = {owner:PANTALLAS.map(([id])=>id)};
 export function permisoUsuario(user,pagina){
  if(pagina==='estado-pedidos')return true;
  if(!user?.active)return false;
- if(user.id==='u-owner' || user.role==='owner')return true;
+ if(user.role==='owner')return true;
  return Array.isArray(user.permissions) && user.permissions.includes(pagina);
 }
