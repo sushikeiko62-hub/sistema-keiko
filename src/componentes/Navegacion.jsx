@@ -36,7 +36,7 @@ const nav = [
   { id: 'mesas', label: 'Mesas y QR', icon: QrCode },
   { id: 'cocina', label: 'Cocina', icon: ChefHat },
   { id: 'delivery', label: 'Delivery', icon: Truck },
-  { id: 'sucursal', label: 'Sucursal', icon: Package },
+  { id: 'sucursal', label: 'Inventario', icon: Package },
   { id: 'recetas', label: 'Recetas', icon: ScrollText },
   { id: 'empleados', label: 'Personal y nómina', icon: ClipboardCheck },
   { id: 'consumos', label: 'Menú empleados', icon: UtensilsCrossed },
