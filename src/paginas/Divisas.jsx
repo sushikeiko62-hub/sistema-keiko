@@ -1,5 +1,5 @@
 /** Compra y venta de dólares: solo operaciones liquidadas en caja, sin préstamos. */
-import {useMemo,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import {balanceTurno,validarDivisas} from '../lib/finance';
 import {Heading,Empty} from '../componentes/Comunes';
 import {moneyBs,money,useApp} from '../store';
@@ -11,6 +11,7 @@ export default function Divisas(){
  const [kind,setKind]=useState('buy'),[usd,setUsd]=useState(''),[rate,setRate]=useState(''),[person,setPerson]=useState('');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [latest,setLatest]=useState(null);
+ const pendingRequest=useRef(null); // Mantener el ID si falla la red y se reintenta la misma operación.
  const branchId=db.settings.activeBranchId||'central';
  const available=useMemo(()=>balanceTurno(activeSession,db.orders,branchId),[activeSession,db.orders,branchId]);
  const validation=validarDivisas({kind,usd,rate,person},available);
@@ -21,12 +22,14 @@ export default function Divisas(){
    if(!cloudConfigured||!activeSession||!valid||!enough||busy||!allowed)return;
    setBusy(true);setMessage('');
    try {
+     const signature=JSON.stringify([kind,branchId,activeSession.id,amountUsd,effectiveRate,person.trim()]);
+     if(pendingRequest.current?.signature!==signature) pendingRequest.current={signature,id:crypto.randomUUID()};
      const {data,error}=await supabase.rpc('keiko_fx_trade',{
-       p_request_id:crypto.randomUUID(),p_kind:kind,p_branch:branchId,p_session_id:activeSession.id,
+       p_request_id:pendingRequest.current.id,p_kind:kind,p_branch:branchId,p_session_id:activeSession.id,
        p_usd:amountUsd,p_bs_per_usd:effectiveRate,p_person:person.trim()
      });
      if(error)throw error;
-     setLatest(data);await refreshCloud();setUsd('');setRate('');setPerson('');
+     setLatest(data);await refreshCloud();setUsd('');setRate('');setPerson('');pendingRequest.current=null;
      setMessage('Operación registrada y aplicada a los saldos de caja.');
    }catch(e){setMessage('Operación rechazada: '+e.message);}
    finally{setBusy(false);}
