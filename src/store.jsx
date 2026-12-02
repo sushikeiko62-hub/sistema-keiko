@@ -42,14 +42,15 @@ export const toUsd = (amount, method, rate) => isBsMethod(method) ? Number(amoun
 // CONVERSIÓN A BS: sirve para mostrar referencias y calcular vuelto.
 export const toBs = (usd, rate) => Number(usd || 0) * Number(rate || 1);
 // En la demo, cada sede mantiene sus cantidades independientes.
-export const stockOf = (db, ingredientId, branchId=db.settings.activeBranchId||'central') =>
-  branchId==='central' ? Number(db.ingredients.find(i=>i.id===ingredientId)?.stock||0) : Number(db.branchStocks?.[branchId]?.[ingredientId]||0);
+export const stockOf = (db, ingredientId) => Number(db.ingredients.find(i=>i.id===ingredientId)?.stock||0);
 export function changeStock(db, ingredientId, branchId, delta){
-  const previous=stockOf(db,ingredientId,branchId);
-  if(previous + delta < -0.000001)throw Error('Inventario insuficiente');
-  if(branchId==='central')db.ingredients.find(i=>i.id===ingredientId).stock=Number((previous+delta).toFixed(4));
-  else {db.branchStocks[branchId] ||= {};db.branchStocks[branchId][ingredientId]=Number((previous+delta).toFixed(4));}
+  const ingredient=db.ingredients.find(i=>i.id===ingredientId);
+  if(!ingredient)throw Error('Ingrediente desconocido');
+  const previous=stockOf(db,ingredientId);
+  if(previous+delta < -0.000001)throw Error('Inventario central insuficiente');
+  ingredient.stock=Number((previous+delta).toFixed(4));
 }
+
 
 
 // PERMISOS: controla las secciones visibles para cada rol en esta demo.
