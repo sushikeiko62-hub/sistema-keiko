@@ -15,6 +15,6 @@ export function validarDivisas({kind,usd,rate,person},balance){
   return {ok:false,reason:'Datos inválidos'};
  const bs=Math.round(amountUsd*r*100)/100;
  if(kind==='buy'&&bs>balance.bs+0.001 || kind==='sell'&&amountUsd>balance.usd+0.001)
-  return {ok:false,reason:'Saldo insuficiente'};
+  return {ok:false,reason:'Saldo insuficiente',bs,usd:amountUsd,rate:r};
  return {ok:true,bs,usd:amountUsd,rate:r};
 }
