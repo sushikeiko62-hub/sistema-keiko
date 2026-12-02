@@ -141,7 +141,7 @@ export default function Cash() {
 
           <section className="panel narrow">
             <h2>Cierre de caja</h2>
-            <p className="muted-text">Cuenta el efectivo real en cada moneda.</p>
+            <p className="muted-text">Cuenta el efectivo real en cada moneda. Si existe una diferencia, el cierre se bloqueará hasta que se revise y concilie; no registres movimientos ficticios para cuadrarlo.</p>
             <label>
               Efectivo contado Bs
               <input type="number" min="0" value={countBs} onChange={e => setCountBs(e.target.value)} />
@@ -153,9 +153,12 @@ export default function Cash() {
             {countBs !== '' && countUsd !== '' && (
               <div className="notice">
                 Diferencia Bs: {moneyBs(Number(countBs) - calculate('Bs'))} · Diferencia USD: {money(Number(countUsd) - calculate('USD'))}
+                {(Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01) && (
+                  <p className="error">Descuadre detectado. No puedes cerrar la caja hasta conciliarlo con los registros reales.</p>
+                )}
               </div>
             )}
-            <button className="btn primary full" disabled={countBs === '' || countUsd === ''} onClick={async () => {
+            <button className="btn primary full" disabled={countBs === '' || countUsd === '' || Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01} onClick={async () => {
               if (window.confirm('¿Confirmar cierre de caja?')) {
                 if (cloudConfigured) { try { await operate('close_shift', {sessionId: activeSession.id, countedBs: Number(countBs), countedUsd: Number(countUsd), branchId: db.settings.activeBranchId }); setNotice('Cierre registrado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {

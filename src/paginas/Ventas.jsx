@@ -23,6 +23,10 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
       equivalentUsd: toUsd(row.amountEntered, row.method, rate)
     }));
 
+  if (cleanRows.some(row => row.method === 'Pago móvil' && !/^[0-9]{4}$/.test(String(row.reference || '').trim()))) {
+    return { error: 'Pago móvil: introduce los cuatro últimos dígitos de la referencia.' };
+  }
+
   const totalReceivedUsd = cleanRows.reduce((sum, row) => sum + row.equivalentUsd, 0);
   if (totalReceivedUsd + 1e-8 < totalUsd) {
     return { error: 'El monto recibido no cubre el total del pedido.' };
@@ -50,6 +54,7 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
       id: row.id,
       method: row.method,
       amountEntered: row.amountEntered,
+      reference: String(row.reference || '').trim(),
       amountUsd: Number(amountUsd.toFixed(2)),
       currency: isBsMethod(row.method) ? 'Bs' : 'USD',
       changeUsd: Number(changeUsd.toFixed(2)),
@@ -86,7 +91,8 @@ export default function Sales() {
   const rate = Number(db.settings.bsPerUsd || 1);
   const hasVerifiedRate = hayTasaVerificada(db.settings);
   const outdatedRate = hasVerifiedRate && tasaPuedeEstarDesactualizada(db.settings);
-  const readyOrders = db.orders.filter(o => o.status === 'ready' && (o.branchId||'central')===(db.settings.activeBranchId||'central')).sort((a, b) => (a.readyAt || a.createdAt).localeCompare(b.readyAt || b.createdAt));
+  const assignedDeliveryOrders = new Set(db.trips.filter(t => t.status === 'assigned').flatMap(t => t.orderIds || []));
+  const readyOrders = db.orders.filter(o => o.status === 'ready' && (o.origin !== 'delivery' || !cloudConfigured) && !assignedDeliveryOrders.has(o.id) && (o.branchId||'central')===(db.settings.activeBranchId||'central')).sort((a, b) => (a.readyAt || a.createdAt).localeCompare(b.readyAt || b.createdAt));
   const categories = ['Todos', ...new Set(db.products.map(p => p.category))];
   const current = db.orders.find(o => o.id === selected && (o.branchId||'central')===(db.settings.activeBranchId||'central'));
   const isPending = current?.status === 'pending';
@@ -256,6 +262,16 @@ export default function Sales() {
                             Monto recibido {isBsMethod(row.method) ? '(Bs)' : '(USD)'}
                             <input type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
                           </label>
+                          {row.method === 'Pago móvil' && (
+                            <label>
+                              Últimos 4 dígitos de referencia (obligatorio)
+                              <input
+                                type="text" inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+                                placeholder="Ej. 1234" value={row.reference || ''}
+                                onChange={e => updatePaymentLine(row.id, { reference: e.target.value.replace(/\D/g, '').slice(0,4) })}
+                              />
+                            </label>
+                          )}
                           <div className="payment-conversion">
                             Equivale a <b>{equivalent === null ? 'Pendiente BCV' : money(equivalent)}</b>
                           </div>
