@@ -92,6 +92,7 @@ function normalizeData(data) {
   merged.orders = merged.orders || [];
   merged.sessions = merged.sessions || [];
   merged.stockMovements = merged.stockMovements || [];
+  merged.fxTrades = merged.fxTrades || [];
   merged.branchStocks = merged.branchStocks || {};
   merged.authorizations = merged.authorizations || [];
   merged.employees = merged.employees || [];
