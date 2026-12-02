@@ -24,6 +24,7 @@ import EmployeeMenu from '../paginas/MenuEmpleados';
 import ReportsPage from '../paginas/Reportes';
 import BranchesPage from '../paginas/Sucursales';
 import RecipesPage from '../paginas/Recetas';
+import VerificacionMFA from './VerificacionMFA';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -95,12 +96,13 @@ function Login() {
 }
 
 export default function Shell() {
-  const { db, user, logout, bcvStatus, cloudConfigured, cloudState } = useApp();
+  const { db, user, logout, bcvStatus, cloudConfigured, cloudState, mfaGate, refreshMfa } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const location = useLocation();
   const navigate = useNavigate();
 
   if (cloudConfigured && cloudState.loading) return <div className="login-screen"><div className="login-card">Conectando Sushi Keiko a Supabase…</div></div>;
+  if (cloudConfigured && mfaGate.required) return <VerificacionMFA gate={mfaGate} onVerified={refreshMfa} onSignOut={logout} />;
   if (!user) return <Login />;
 
   const path = location.pathname.split('/')[1] || 'principal';
