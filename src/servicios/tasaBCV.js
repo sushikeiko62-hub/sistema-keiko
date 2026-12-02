@@ -2,14 +2,14 @@
  * SERVICIO DE TASA BCV — src/servicios/tasaBCV.js
  *
  * Esta función se conecta a fuentes JSON públicas que publican el tipo de
- * cambio oficial USD/VES divulgado por el Banco Central de Venezuela.
+ * cambio oficial EUR/VES divulgado por el Banco Central de Venezuela.
  *
  * NO usa el tipo de cambio paralelo y NO inventa una tasa si no hay internet.
  * No es una conexión oficial del BCV: las dos API son independientes del banco.
  *
  * Fuentes y formato:
  *   https://bcv.today/api/v1/rate.json
- *   https://ve.dolarapi.com/v1/dolares/oficial
+ *   https://ve.dolarapi.com/v1/euros/oficial
  *
  * Este servicio se puede reemplazar en el futuro por un backend propio.
  */
@@ -19,13 +19,13 @@ const PROVEEDORES = [
     nombre: 'BCV Today (datos BCV)',
     url: 'https://bcv.today/api/v1/rate.json',
     interpretar: data => ({
-      tasa: Number(data.USD),
+      tasa: Number(data.EUR),
       fechaVigencia: data.effective_date || data.date || null,
       fechaPublicacion: data.updated_at || null
     })
   },
   {
-    nombre: 'DolarAPI (dólar oficial BCV)',
+    nombre: 'DolarAPI (euro oficial BCV)',
     url: 'https://ve.dolarapi.com/v1/dolares/oficial',
     interpretar: data => ({
       tasa: Number(data.promedio),
@@ -72,9 +72,10 @@ export async function obtenerTasaBCV() {
       }
 
       return {
-        bsPerUsd: datos.tasa,
+        bsPerUsd: datos.tasa, // Campo legacy: referencia Bs por EUR aplicada a precios en USD; requiere migración explícita.
         meta: {
           fuente: proveedor.nombre,
+          moneda: 'EUR',
           url: proveedor.url,
           fechaVigencia: datos.fechaVigencia,
           fechaPublicacion: datos.fechaPublicacion,
@@ -95,7 +96,8 @@ export function hayTasaVerificada(settings) {
   return Number.isFinite(Number(settings?.bsPerUsd))
     && Number(settings?.bsPerUsd) > 0
     && Boolean(settings?.bcvRateMeta?.consultadoEn)
-    && Boolean(settings?.bcvRateMeta?.fuente);
+    && Boolean(settings?.bcvRateMeta?.fuente)
+    && settings?.bcvRateMeta?.moneda === 'EUR';
 }
 
 // COMPRUEBA QUE LA COTIZACIÓN NO ESTÁ CADUCADA PARA INFORMAR AL USUARIO.
