@@ -9,7 +9,7 @@ import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
 const FIELDS = [
   'settings', 'branches', 'tables', 'products', 'ingredients', 'orders',
   'sessions', 'stockMovements', 'branchStocks', 'authorizations', 'employees',
-  'employeePurchases', 'attendance', 'payroll', 'trips', 'extraTrips', 'inventoryClosings'
+  'employeePurchases', 'attendance', 'payroll', 'trips', 'extraTrips', 'inventoryClosings', 'fxTrades'
 ];
 
 export function cloudPayload(db) {
