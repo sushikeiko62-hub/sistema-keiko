@@ -45,10 +45,11 @@ const nav = [
 ];
 
 function Login() {
-  const { login } = useApp();
+  const { login, cloudState, cloudConfigured } = useApp();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('dueno');
-  const [password, setPassword] = useState('demo123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
   return (
@@ -62,45 +63,47 @@ function Login() {
         </h1>
         <p>Controla tu restaurante desde un solo lugar.</p>
 
-        <form onSubmit={e => {
+        <form onSubmit={async e => {
           e.preventDefault();
-          if (login(username, password)) {
-            navigate('/principal');
-            setError('');
-          } else {
-            setError('Usuario o clave incorrectos');
-          }
+          setSending(true);
+          try {
+            if (await login(username, password)) { navigate('/principal'); setError(''); }
+            else setError('No se pudo iniciar sesión. Revisa las credenciales y permisos de Supabase.');
+          } catch (e) { setError(e.message); }
+          finally { setSending(false); setPassword(''); }
         }}>
           <label>
-            Usuario
-            <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" />
+            {cloudConfigured ? 'Correo de Supabase' : 'Usuario de demostración'}
+            <input value={username} type={cloudConfigured ? "email" : "text"} onChange={e => setUsername(e.target.value)} autoComplete="username" required />
           </label>
           <label>
             Contraseña
             <input value={password} type="password" onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
           </label>
-          {error && <div className="error">{error}</div>}
-          <button className="btn primary full">
-            Iniciar sesión
+          {(error || cloudState.error) && <div className="error">{error || cloudState.error}</div>}
+          <button className="btn primary full" disabled={sending || cloudState.loading || (!cloudConfigured && !import.meta.env.DEV)}>
+            {sending ? "Verificando…" : "Iniciar sesión"}
           </button>
         </form>
 
-        <div className="demo-credentials">
-          <strong>Accesos de demostración</strong>
-          <span>dueno · admin · cajero · sucursal · cocina</span>
-          <span>Contraseña de todos: <b>demo123</b></span>
-        </div>
+        {!cloudConfigured && import.meta.env.DEV && <div className="demo-credentials">
+          <strong>Acceso de demostración solo para desarrollo</strong>
+          <span>dueno · admin · cajero · sucursal · cocina · demo123</span>
+        </div>}
+        {!cloudConfigured && !import.meta.env.DEV && <p className="error">Falta configurar Supabase: no se habilita acceso de demostración en producción.</p>}
+        {cloudConfigured && <p className="help">Inicio de sesión real con Supabase. Por ahora, la edición de todos los módulos está habilitada solamente para el dueño.</p>}
       </div>
     </div>
   );
 }
 
 export default function Shell() {
-  const { db, user, logout, bcvStatus } = useApp();
+  const { db, user, logout, bcvStatus, cloudConfigured, cloudState } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const location = useLocation();
   const navigate = useNavigate();
 
+  if (cloudConfigured && cloudState.loading) return <div className="login-screen"><div className="login-card">Conectando Sushi Keiko a Supabase…</div></div>;
   if (!user) return <Login />;
 
   const path = location.pathname.split('/')[1] || 'principal';
@@ -177,7 +180,7 @@ export default function Shell() {
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
               BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
-            <span className="online"><i /> Demostración local · nube pendiente</span>
+            <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · dueño') : 'Demostración local'}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
               <Bell size={19} />
               {readyCount > 0 && <span>{readyCount}</span>}
@@ -187,6 +190,7 @@ export default function Shell() {
         </header>
 
         <main>
+          {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
           <Routes>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />

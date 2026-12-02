@@ -1,3 +1,11 @@
+# Sushi Keiko V4 — fase 1 de pantallas conectadas a Supabase
+
+**El módulo interno comparte el estado central en PostgreSQL cuando se compila con `.env.production`.** Por seguridad, durante esta fase la escritura está limitada al propietario autenticado con Supabase Auth. Las cuentas `demo123` se desactivan en producción y no se guardan en la nube. El estado inicial es deliberadamente vacío: no se inventan ventas, compras, existencias ni usuarios.
+
+**Todavía NO está listo para cobros reales o uso por personal de varias sucursales.** Falta reemplazar el puente de estado compartido por transacciones de negocio normalizadas (pedidos, pagos, stock y cierres), habilitar permisos individuales con RLS, respaldos independientes y pruebas completas. Consulta `ETAPA1_NUBE_PANTALLAS.md`.
+
+---
+
 # Sushi Keiko V4 — avance sobre los archivos originales de V3
 
 > **Estado:** versión de demostración ampliada y esquema de PostgreSQL preparado.

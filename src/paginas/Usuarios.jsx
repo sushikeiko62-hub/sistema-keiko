@@ -11,7 +11,7 @@ import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/ta
 import { Heading } from '../componentes/Comunes';
 
 export default function UsersPage() {
-  const { db, update } = useApp();
+  const { db, update, cloudConfigured } = useApp();
   const [selectedUser,setSelectedUser]=useState(db.users[0]?.id || null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -20,6 +20,17 @@ export default function UsersPage() {
   const [pendingStatus, setPendingStatus] = useState(() => Object.fromEntries(db.users.map(u => [u.id, u.active])));
 
   const duplicated = useMemo(() => db.users.some(u => u.username === username), [db.users, username]);
+
+  if (cloudConfigured) return <>
+    <Heading title="Usuarios y permisos" subtitle="Identidades reales de Supabase Auth" />
+    <section className="panel narrow">
+      <h2>Cuentas autorizadas</h2>
+      <p className="help">Esta etapa conecta la lectura de perfiles reales. El alta, baja y modificación de permisos aún requieren un flujo seguro de administración; no se crearán cuentas con contraseñas locales.</p>
+      {db.users.map(u => <div className="list-line" key={u.id}>
+        <strong>{u.name}</strong><span>{u.role} · {u.active ? 'Activo' : 'Inactivo'}</span>
+      </div>)}
+    </section>
+  </>;
 
   return (
     <>

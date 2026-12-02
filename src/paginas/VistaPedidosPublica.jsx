@@ -4,6 +4,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { KEY } from '../store';
+import { supabase, cloudConfigured } from '../lib/supabase';
+import { getPublicBoard } from '../lib/cloudBridge';
 import logoKeiko from '../assets/keiko-logo.png';
 
 function loadData() {
@@ -15,12 +17,19 @@ function loadData() {
 }
 
 export default function PublicOrderPreview() {
-  const [db, setDb] = useState(loadData);
+  const [db, setDb] = useState(() => cloudConfigured ? {orders:[],tables:[]} : loadData());
 
   useEffect(() => {
-    const refresh = () => setDb(loadData());
+    const refresh = async () => {
+      if (!cloudConfigured) { setDb(loadData()); return; }
+      try {
+        const board = await getPublicBoard();
+        setDb({ orders: board.orders || [], tables: board.tables || [] });
+      } catch (error) { console.error('Vista de pedidos: sin conexión a la nube', error); }
+    };
+    refresh();
     window.addEventListener('storage', refresh);
-    const timer = setInterval(refresh, 1200);
+    const timer = setInterval(refresh, cloudConfigured ? 3500 : 1200);
     return () => {
       window.removeEventListener('storage', refresh);
       clearInterval(timer);
@@ -40,7 +49,7 @@ export default function PublicOrderPreview() {
           <p>Solo se muestran mesa, número de orden y estado general.</p>
           </div>
         </div>
-        <span className="online"><i /> Actualización local</span>
+        <span className="online"><i /> {cloudConfigured ? 'Actualización de Supabase' : 'Actualización local'}</span>
       </div>
 
       {!visible.length ? (

@@ -5,6 +5,7 @@
  */
 import { ArrowRight, Plus, QrCode } from 'lucide-react';
 import { uid, useApp } from '../store';
+import { cloudConfigured } from '../lib/supabase';
 import { Heading } from '../componentes/Comunes';
 
 export default function Tables() {
@@ -17,7 +18,7 @@ export default function Tables() {
     const nombre = `Mesa ${String(siguiente).padStart(2, '0')}`;
 
     update(s => {
-      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true });
+      s.tables.push({ id: `mesa-${uid()}`, name: nombre, active: true, qrToken: crypto.randomUUID() });
       return s;
     });
   };
@@ -32,8 +33,8 @@ export default function Tables() {
 
       <div className="table-grid">
         {db.tables.map(t => {
-          const url = `${window.location.origin}/pedido/${encodeURIComponent(t.id)}`;
-          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}`;
+          const url = cloudConfigured ? (t.qrToken ? `${window.location.origin}/pedido/${encodeURIComponent(t.qrToken)}` : '') : `${window.location.origin}/pedido/${encodeURIComponent(t.id)}`;
+          const qrUrl = url ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}` : null;
 
           return (
             <div className="panel table-card" key={t.id}>
@@ -41,18 +42,18 @@ export default function Tables() {
               <h2>{t.name}</h2>
               <span className="badge badge-approved">QR individual</span>
               <div className="qr-placeholder">
-                <img alt={`QR de ${t.name}`} src={qrUrl} />
+                {qrUrl ? <img alt={`QR de ${t.name}`} src={qrUrl} /> : <p className="help">QR antiguo: crea una mesa nueva para generar el enlace seguro.</p>}
               </div>
-              <a className="btn muted full" href={url} target="_blank" rel="noreferrer">
+              <a className="btn muted full" href={url || undefined} target="_blank" rel="noreferrer">
                 Abrir menú de mesa <ArrowRight size={15} />
               </a>
-              <button className="btn text full" onClick={() => navigator.clipboard.writeText(url)}>Copiar enlace</button>
+              <button className="btn text full" disabled={!url} onClick={() => navigator.clipboard.writeText(url)}>Copiar enlace</button>
             </div>
           );
         })}
       </div>
 
-      <div className="notice">En localhost, el QR solo funciona en el mismo equipo. Para usarlo en otros dispositivos necesitarás publicar la aplicación más adelante.</div>
+      <div className="notice">Los QR usan identificadores aleatorios. Los pedidos de mesa se envían a Supabase sin otorgar acceso público a los datos privados.</div>
     </>
   );
 }

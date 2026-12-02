@@ -101,10 +101,10 @@ export default function Sales() {
 
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
 
-  const orderSubmit = () => {
+  const orderSubmit = async () => {
     if (!items.length) return;
     try {
-      const o = submitOrder(items, 'local', tableId || undefined);
+      const o = await submitOrder(items, 'local', tableId || undefined);
       setItems([]);
       setSelected(o.id);
       setTableId('');
@@ -114,14 +114,14 @@ export default function Sales() {
     }
   };
 
-  const pay = () => {
+  const pay = async () => {
     if (!current) return;
     const built = buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
       return;
     }
-    const err = payOrder(current.id, built.payments);
+    const err = await payOrder(current.id, built.payments);
     setMsg(err || 'Pago aprobado: pedido enviado a cocina.');
     if (!err) setEdit(false);
   };
@@ -298,8 +298,8 @@ export default function Sales() {
                   {edit && (
                     <div className="edit-box">
                       <p>Editar cantidades antes de pagar</p>
-                      <CartRows items={current.items} setItems={v => {
-                        try { editOrder(current.id, v); }
+                      <CartRows items={current.items} setItems={async v => {
+                        try { await editOrder(current.id, v); }
                         catch (e) { setMsg(String(e)); }
                       }} />
                     </div>
