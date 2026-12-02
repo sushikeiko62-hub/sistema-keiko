@@ -63,7 +63,7 @@ function SettingsPanel() {
             Ver página del BCV <ExternalLink size={16} />
           </a>
         </div>
-        <p className="help">Consulta automática al iniciar, al volver a la pestaña y cada 30 minutos. Datos de proveedores externos que reproducen la tasa BCV; no es una conexión oficial directa.</p>
+        <p className="help">Consulta automática al iniciar, al volver a la pestaña y cada 30 minutos. Datos de proveedores externos que reproducen la tasa euro BCV; no es una conexión oficial directa.</p>
       </div>
     </section>
   );
