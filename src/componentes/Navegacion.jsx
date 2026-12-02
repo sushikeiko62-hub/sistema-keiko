@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
+import { Bell, KeyRound, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
 import { canAccess, moneyBs, useApp } from '../store';
 import { hayTasaVerificada } from '../servicios/tasaBCV';
 import { roles } from '../roles';
@@ -24,6 +24,8 @@ import EmployeeMenu from '../paginas/MenuEmpleados';
 import ReportsPage from '../paginas/Reportes';
 import BranchesPage from '../paginas/Sucursales';
 import RecipesPage from '../paginas/Recetas';
+import MiCuenta from '../paginas/MiCuenta';
+import CampoClave from './CampoClave';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -78,8 +80,9 @@ function Login() {
           </label>
           <label>
             Contraseña
-            <input value={password} type="password" onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
+            <CampoClave value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
+          <button type="button" className="password-inline-link" onClick={() => navigate("/recuperar-clave", { state: { email: username } })}>¿Olvidaste tu contraseña?</button>
           {(error || cloudState.error) && <div className="error">{error || cloudState.error}</div>}
           <button className="btn primary full" disabled={sending || cloudState.loading || !cloudConfigured}>
             {sending ? "Verificando…" : "Iniciar sesión"}
@@ -104,7 +107,7 @@ export default function Shell() {
   if (!user) return <Login />;
 
   const path = location.pathname.split('/')[1] || 'principal';
-  if (!canAccess(user, path)) {
+  if (path !== 'mi-cuenta' && !canAccess(user, path)) {
     return <Navigate to={'/' + (nav.find(n => canAccess(user,n.id))?.id || 'sin-acceso')} replace />;
   }
 
@@ -146,6 +149,7 @@ export default function Shell() {
         </nav>
 
         <div className="sidebar-bottom">
+          <button type="button" className="nav-link account-link" onClick={() => navigate('/mi-cuenta')}><KeyRound size={18} /> Mi cuenta · Cambiar contraseña</button>
           <div className="profile">
             <div className="avatar">{user.name[0]}</div>
             <div>
@@ -200,6 +204,7 @@ export default function Shell() {
             <Route path="/recetas" element={<RecipesPage />} />
             <Route path="/usuarios" element={<UsersPage />} />
             <Route path="/configuraciones" element={<SettingsPage />} />
+            <Route path="/mi-cuenta" element={<MiCuenta />} />
             <Route path="/empleados" element={<StaffPage />} />
             <Route path="/consumos" element={<EmployeeMenu />} />
             <Route path="/reportes" element={<ReportsPage />} />

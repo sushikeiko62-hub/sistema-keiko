@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../store';
+import CampoClave from './CampoClave';
 /** Modal de doble verificación. En nube se comprueba la contraseña del dueño
  * con Supabase Auth en una sesión aislada, sin conservarla en el navegador. */
 export default function Autorizacion({ accion, detalle, onApprove, onCancel, onAuthorize }){
@@ -15,7 +16,7 @@ export default function Autorizacion({ accion, detalle, onApprove, onCancel, onA
     <p className="help">El dueño debe ingresar nuevamente su correo y contraseña para autorizar esta operación. No basta con confirmar la operación.</p>
     <form onSubmit={async e=>{e.preventDefault();try{if(onAuthorize){await onAuthorize(username,password);}else{if(!await authorize(username,password,accion,{detalle})){setError('Credenciales no autorizadas o nube sin conexión.');return;}await onApprove();}}catch(err){setError(err.message)}finally{setPassword('');}}}>
       <label>Correo del dueño (Supabase)<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/></label>
-      <label>Contraseña<input autoComplete="off" type="password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
+      <label>Contraseña<CampoClave autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
       {error&&<p className="error">{error}</p>}
       <div className="row"><button type="button" className="btn muted" onClick={onCancel}>Cancelar</button><button className="btn primary">Autorizar operación</button></div>
     </form>

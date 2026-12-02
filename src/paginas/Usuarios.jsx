@@ -10,6 +10,7 @@ import { moneyBs, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading } from '../componentes/Comunes';
 import { supabase } from '../lib/supabase';
+import CampoClave from '../componentes/CampoClave';
 
 export default function UsersPage() {
   const { db, update, cloudConfigured, user, refreshCloud } = useApp();
@@ -110,7 +111,7 @@ export default function UsersPage() {
           </label>
           <label>
             Contraseña
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} />
+            <CampoClave value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
           </label>
           <label>
             Rol

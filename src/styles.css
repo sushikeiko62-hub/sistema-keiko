@@ -2056,3 +2056,16 @@ main {
 .report-track{height:14px;background:#333;border-radius:8px;overflow:hidden}.report-track>div{height:100%;background:#d92538}
 @media(max-width:650px){.report-bar-row{grid-template-columns:95px 1fr 70px;font-size:12px}}
 @media print{.sidebar,.topbar,.screen-only,.btn{display:none!important}.workspace,.app-shell{margin:0!important;width:100%!important}.panel{box-shadow:none!important;break-inside:avoid}body{background:white!important;color:black!important}.report-track{background:#eee!important}.report-track>div{background:#a11!important}}
+
+
+/* Contraseñas — ojo visible, táctil y accesible en móvil y escritorio. */
+.password-field{position:relative;width:100%}
+.password-field input{padding-right:60px}
+.password-visibility{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:45px;height:45px;display:grid;place-items:center;border:0;border-radius:9px;color:#ddd;background:transparent;z-index:1}
+.password-visibility:hover,.password-visibility:focus-visible{background:#353038;color:white;outline:2px solid #d92738}
+.password-inline-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:2px 0 15px;color:#ff7680;font-size:13px;font-weight:700;background:none;border:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.password-inline-link:hover{color:#fff}
+.password-button-link{text-decoration:none;display:flex;align-items:center;justify-content:center}
+.password-success{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #2c7556;border-radius:10px;background:#153a2b;color:#a9f6ca;margin:12px 0;font-size:14px}
+.account-link{width:100%;margin-bottom:6px;min-height:44px}
+@media(max-width:600px){.password-visibility{width:48px;height:48px}.password-field input{padding-right:62px}}
