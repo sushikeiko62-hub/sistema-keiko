@@ -16,6 +16,11 @@ export default function UsersPage() {
   const { db, update, cloudConfigured, user, refreshCloud } = useApp();
   const [cloudEditing,setCloudEditing]=useState(null);
   const [cloudNotice,setCloudNotice]=useState('');
+  const [employeeForm,setEmployeeForm]=useState({fullName:'',email:'',password:'',role:'cashier',branchId:'central',permissions:['ventas','caja','mesas']});
+  const [employeeSaving,setEmployeeSaving]=useState(false);
+  const [resetTarget,setResetTarget]=useState(null);
+  const [resetPassword,setResetPassword]=useState('');
+  const [passwordSaving,setPasswordSaving]=useState(false);
   const [selectedUser,setSelectedUser]=useState(db.users[0]?.id || null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -42,16 +47,56 @@ export default function UsersPage() {
         setCloudNotice('Permisos guardados en Supabase.');
       } catch(e) {setCloudNotice(e.message);}
     };
+    const createEmployee = async () => {
+      if (!allowed || employeeSaving) return;
+      setEmployeeSaving(true); setCloudNotice('');
+      try {
+        const {data,error} = await supabase.functions.invoke('keiko-admin-users',{body:{action:'create',...employeeForm,role:employeeForm.role==='admin'?'manager':employeeForm.role}});
+        if (error || !data?.ok) throw Error(data?.error || error?.message || 'No se pudo crear la cuenta');
+        await refreshCloud();
+        setEmployeeForm({fullName:'',email:'',password:'',role:'cashier',branchId:'central',permissions:['ventas','caja','mesas']});
+        setCloudNotice('Empleado creado correctamente en Supabase.');
+      } catch(e) {setCloudNotice('Error al crear: '+e.message);}
+      finally {setEmployeeSaving(false);}
+    };
+    const resetEmployeePassword = async () => {
+      if (!allowed || !resetTarget || passwordSaving) return;
+      setPasswordSaving(true);setCloudNotice('');
+      try {
+        const {data,error} = await supabase.functions.invoke('keiko-admin-users',{body:{action:'reset_password',userId:resetTarget,password:resetPassword}});
+        if (error || !data?.ok) throw Error(data?.error || error?.message || 'No se pudo cambiar la contraseña');
+        setResetTarget(null);setResetPassword('');setCloudNotice('Contraseña del empleado actualizada.');
+      } catch(e) {setCloudNotice('Error al cambiar: '+e.message);}
+      finally {setPasswordSaving(false);}
+    };
     return <>
       <Heading title="Usuarios y permisos" subtitle="Identidades reales de Supabase Auth · permisos independientes por pantalla" />
+      {allowed && <section className="panel narrow">
+        <h2>Crear empleado</h2>
+        <p className="help">Esta operación utiliza una función protegida en Supabase y no guarda contraseñas en el navegador ni crea una segunda cuenta de dueño.</p>
+        <label>Nombre completo<input value={employeeForm.fullName} onChange={e=>setEmployeeForm(f=>({...f,fullName:e.target.value}))}/></label>
+        <label>Correo<input type="email" autoComplete="off" value={employeeForm.email} onChange={e=>setEmployeeForm(f=>({...f,email:e.target.value}))}/></label>
+        <label>Contraseña inicial (mínimo 12 caracteres)<CampoClave value={employeeForm.password} onChange={e=>setEmployeeForm(f=>({...f,password:e.target.value}))} autoComplete="new-password"/></label>
+        <label>Rol<select value={employeeForm.role} onChange={e=>setEmployeeForm(f=>({...f,role:e.target.value,permissions:PERMISOS_ROL[e.target.value]||[]}))}>
+          <option value="cashier">Cajera</option><option value="admin">Administrador</option><option value="branch">Sucursal</option><option value="kitchen">Cocina</option><option value="delivery">Delivery</option>
+        </select></label>
+        <label>Sucursal<select value={employeeForm.branchId} onChange={e=>setEmployeeForm(f=>({...f,branchId:e.target.value}))}>
+          {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+        </select></label>
+        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+          <input type="checkbox" checked={employeeForm.permissions.includes(id)} onChange={e=>setEmployeeForm(f=>({...f,permissions:e.target.checked?[...f.permissions,id]:f.permissions.filter(v=>v!==id)}))}/>{label}
+        </label>)}</div>
+        <button className="btn primary" disabled={employeeSaving||!employeeForm.email.includes('@')||employeeForm.fullName.trim().length<2||employeeForm.password.length<12} onClick={createEmployee}>{employeeSaving?'Creando...':'Crear usuario'}</button>
+      </section>}
       <section className="panel narrow">
         <h2>Cuentas existentes</h2>
         <p className="help">El alta de una cuenta se realiza en Supabase Auth; aquí el dueño gestiona los perfiles que ya están registrados. Ninguna contraseña se guarda en el navegador.</p>
         {db.users.map(u => <div className="list-line" key={u.id}>
           <div><strong>{u.name}</strong><small>{u.role} · {u.branchId || 'central'} · {u.active ? 'Activo' : 'Inactivo'}</small></div>
-          {allowed && u.role !== 'owner' && <button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button>}
+          {allowed && u.role !== 'owner' && <div className="row"><button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button><button className="btn muted" onClick={()=>{setResetTarget(u.id);setResetPassword('')}}>Cambiar clave</button></div>}
         </div>)}
       </section>
+      {resetTarget && <section className="panel narrow"><h2>Cambiar contraseña del empleado</h2><p className="help">Solo el dueño. La contraseña anterior no se muestra ni se necesita.</p><label>Nueva contraseña<CampoClave value={resetPassword} onChange={e=>setResetPassword(e.target.value)} autoComplete="new-password" /></label><div className="row"><button className="btn muted" onClick={()=>{setResetTarget(null);setResetPassword('')}}>Cancelar</button><button className="btn primary" disabled={passwordSaving||resetPassword.length<12} onClick={resetEmployeePassword}>{passwordSaving?'Guardando...':'Guardar nueva clave'}</button></div></section>}
       {cloudEditing && chosen && <section className="panel narrow">
         <h2>Editar permisos de {chosen.name}</h2>
         <label>Sucursal<select value={cloudEditing.branchId} onChange={e=>setCloudEditing(s=>({...s,branchId:e.target.value}))}>
