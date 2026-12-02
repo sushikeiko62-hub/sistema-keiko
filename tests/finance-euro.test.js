@@ -25,3 +25,31 @@ test('servicio recupera la cotización EUR y no USD',async()=>{
  try {const v=await obtenerTasaBCV();assert.equal(v.bsPerUsd,200);assert.equal(v.meta.moneda,'EUR');assert.equal(hayTasaVerificada({bsPerUsd:v.bsPerUsd,bcvRateMeta:v.meta}),true);}
  finally {globalThis.fetch=orig;}
 });
+
+test('fallback BCV consulta euros y nunca dólares', async () => {
+ const original=globalThis.fetch;
+ const urls=[];
+ globalThis.fetch=async (url)=>{
+  urls.push(url);
+  if(url.includes('bcv.today')) throw Error('Proveedor principal caído');
+  return {ok:true,json:async()=>({moneda:'EUR',promedio:235.55,fechaActualizacion:'2026-12-02T09:00:00Z'})};
+ };
+ try {
+  const result=await obtenerTasaBCV();
+  assert.equal(result.bsPerUsd,235.55);
+  assert.equal(result.meta.moneda,'EUR');
+  assert.deepEqual(urls,[
+   'https://bcv.today/api/v1/rate.json',
+   'https://ve.dolarapi.com/v1/euros/oficial'
+  ]);
+ } finally {globalThis.fetch=original;}
+});
+test('rechaza una respuesta USD presentada como fallback euro', async () => {
+ const original=globalThis.fetch;
+ globalThis.fetch=async (url)=>url.includes('bcv.today')
+  ? {ok:false,status:503}
+  : {ok:true,json:async()=>({moneda:'USD',promedio:200,fechaActualizacion:'2026-12-02T09:00:00Z'})};
+ try {
+  await assert.rejects(obtenerTasaBCV(),/No se pudo consultar la tasa BCV/);
+ } finally {globalThis.fetch=original;}
+});
