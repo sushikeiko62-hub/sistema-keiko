@@ -3,12 +3,16 @@
  * Las funciones están separadas y comentadas para poder modificarlas con facilidad.
  */
 import { useApp } from '../store';
+import { useState } from 'react';
 import { Heading, statusLabel } from '../componentes/Comunes';
 export default function Kitchen() {
     const { db, setStatus } = useApp();
+    const [notice,setNotice] = useState('');
+    const move = async (id,status) => { try { await setStatus(id,status); setNotice('Estado registrado.'); } catch(e){setNotice(e.message);} };
     const stages = ['pending', 'approved', 'preparing', 'ready'];
     return <>
     <Heading title="Pantalla de cocina" subtitle="La cocina marca «Listo»; la cajera-mesera confirma «Entregado» desde Ventas."/>
+    {notice && <p className="feedback" role="status">{notice}</p>}
     <div className="kitchen-grid">
       {stages.map(stage => <section className="kanban" key={stage}>
         <div className="kanban-title">
@@ -39,7 +43,7 @@ export default function Kitchen() {
               {i.name}
             </li>)}
           </ul>
-          {stage === 'pending' ? <p className="help">Solo referencia; no preparar hasta el pago.</p> : stage === 'approved' ? <button className="btn primary full" onClick={() => setStatus(o.id, 'preparing')}>Iniciar preparación</button> : stage === 'preparing' ? <button className="btn primary full" onClick={() => setStatus(o.id, 'ready')}>Marcar como listo</button> : <p className="help">Listo para recoger. La cajera-mesera recibió el aviso y confirmará la entrega.</p>}
+          {stage === 'pending' ? <p className="help">Solo referencia; no preparar hasta el pago.</p> : stage === 'approved' ? <button className="btn primary full" onClick={() => move(o.id, 'preparing')}>Iniciar preparación</button> : stage === 'preparing' ? <button className="btn primary full" onClick={() => move(o.id, 'ready')}>Marcar como listo</button> : <p className="help">Listo para recoger. La cajera-mesera recibió el aviso y confirmará la entrega.</p>}
         </div>)}
         {!db.orders.some(o => o.status === stage) && <div className="empty small">Sin pedidos</div>}
       </section>)}

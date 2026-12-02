@@ -28,7 +28,8 @@ export function withCloudProfiles(payload, rows = []) {
     name: p.full_name || p.username || 'Usuario',
     username: p.username || '',
     role: p.role === 'manager' ? 'admin' : p.role,
-    permissions: Array.isArray(p.permissions) ? p.permissions : undefined,
+    branchId: p.branch_id || 'central',
+    permissions: Array.isArray(p.permissions) ? p.permissions : [],
     active: Boolean(p.active)
   }));
   return { ...payload, users: profileUsers };
@@ -39,18 +40,22 @@ export async function fetchOwnerContext() {
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return null;
   const { data: current, error: profileError } = await supabase.from('profiles')
-    .select('id,full_name,username,role,permissions,active').eq('id', user.id).maybeSingle();
+    .select('id,full_name,username,role,permissions,active,branch_id').eq('id', user.id).maybeSingle();
   if (profileError) throw profileError;
-  if (!current?.active || current.role !== 'owner') {
-    throw Error('La etapa 1 de nube solo está habilitada para el dueño. Las demás cuentas se conectarán con permisos individuales en la siguiente etapa.');
-  }
+  if (!current?.active) throw Error('Perfil inactivo: solicita autorización al dueño.');
+  if (current.role !== 'owner' && current.role !== 'manager') return { user, current, profiles: [current] };
   const { data: profiles, error: profilesError } = await supabase.from('profiles')
-    .select('id,full_name,username,role,permissions,active');
+    .select('id,full_name,username,role,permissions,active,branch_id');
   if (profilesError) throw profilesError;
   return { user, current, profiles: profiles || [] };
 }
 
-export async function readCloudState() {
+export async function readCloudState(profile) {
+  if (profile?.role !== 'owner') {
+    const { data, error } = await supabase.rpc('keiko_operator_snapshot');
+    if (error) throw Error(error.message);
+    return { payload: data.payload, revision: Number(data.revision) };
+  }
   const { data, error } = await supabase.from('keiko_app_state')
     .select('payload,revision,updated_at').eq('id', 'primary').maybeSingle();
   if (error) throw error;

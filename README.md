@@ -109,3 +109,7 @@ El logo local está en `src/assets/keiko-logo.png` y `public/logo-keiko.png` (ic
 ### Validaciones realizadas
 
 Se verificó la sintaxis de JavaScript/JSX con el parser de TypeScript, las importaciones relativas, la sintaxis CSS y el mecanismo de respaldo de la tasa BCV con respuestas simuladas. **No se comprobó una compilación completa ni una consulta desde un navegador real**, porque este entorno no tiene instaladas las dependencias del proyecto ni acceso directo a internet desde la terminal.
+
+## Conexión operativa — Etapa 2 (desarrollo)
+
+Se agregaron servicios seguros para caja, ventas, cocina, inventario, delivery y algunos procesos de personal. Consulta [`OPERACIONES_NUBE_FASE2.md`](OPERACIONES_NUBE_FASE2.md) para el detalle, verificaciones y pendientes. **No es una liberación para cobros reales**: falta validación con usuarios de cada rol y sincronización multi-dispositivo.

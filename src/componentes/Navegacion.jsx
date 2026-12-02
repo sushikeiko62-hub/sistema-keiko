@@ -91,7 +91,7 @@ function Login() {
           <span>dueno · admin · cajero · sucursal · cocina · demo123</span>
         </div>}
         {!cloudConfigured && !import.meta.env.DEV && <p className="error">Falta configurar Supabase: no se habilita acceso de demostración en producción.</p>}
-        {cloudConfigured && <p className="help">Inicio de sesión real con Supabase. Por ahora, la edición de todos los módulos está habilitada solamente para el dueño.</p>}
+        {cloudConfigured && <p className="help">Inicio de sesión real con Supabase. Las operaciones de caja, ventas, cocina, inventario y delivery verifican permisos en Supabase.</p>}
       </div>
     </div>
   );
@@ -180,7 +180,7 @@ export default function Shell() {
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
               BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
-            <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · dueño') : 'Demostración local'}</span>
+            <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · ' + (user?.name || 'Usuario')) : 'Demostración local'}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
               <Bell size={19} />
               {readyCount > 0 && <span>{readyCount}</span>}

@@ -72,7 +72,7 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
 }
 
 export default function Sales() {
-  const { db, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession } = useApp();
+  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
   const [query, setQuery] = useState('');
@@ -151,7 +151,7 @@ export default function Sales() {
                   <strong>{o.tableId ? db.tables.find(t => t.id === o.tableId)?.name : o.origin === 'delivery' ? 'Delivery' : 'Mostrador'} · Orden #{o.id.slice(-6)}</strong>
                   <small>{o.items.map(i => `${i.qty} × ${i.name}`).join(' · ')}</small>
                 </div>
-                <button className="btn primary" onClick={() => setStatus(o.id, 'delivered')}>Marcar entregado</button>
+                <button className="btn primary" onClick={async () => {try{await setStatus(o.id,'delivered');setMsg('Entrega registrada.');}catch(e){setMsg(e.message)}}}>Marcar entregado</button>
               </div>
             ))}
           </div>
@@ -316,6 +316,11 @@ export default function Sales() {
             </div>
           )}
 
+          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño o administrador introduzca su propia contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
+            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por administrador');
+            else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
+            setCancelPending(null);setMsg('Pedido anulado con autorización.');
+          }} />}
           {msg && <p className="feedback">{msg}</p>}
           {!activeSession && <p className="help">Abre una caja en el módulo Caja antes de cobrar.</p>}
         </aside>
