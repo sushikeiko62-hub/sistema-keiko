@@ -23,7 +23,7 @@ export function cloudPayload(db) {
 }
 
 export function withCloudProfiles(payload, rows = []) {
-  const profileUsers = rows.filter(p => p.active).map(p => ({
+  const profileUsers = rows.map(p => ({
     id: p.id,
     name: p.full_name || p.username || 'Usuario',
     username: p.username || '',
