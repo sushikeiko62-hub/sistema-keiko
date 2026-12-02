@@ -237,7 +237,7 @@ export default function Sales() {
                 <>
                   <div className="notice compact">
                     {hasVerifiedRate
-                      ? <>Tasa BCV: <b>{moneyBs(rate)}</b> por 1 USD · vigencia {db.settings.bcvRateMeta?.fechaVigencia || 'por confirmar'}</>
+                      ? <>Tasa euro BCV: <b>{moneyBs(rate)}</b> por 1 EUR · vigencia {db.settings.bcvRateMeta?.fechaVigencia || 'por confirmar'}</>
                       : 'Conectando a la tasa oficial BCV. Los pagos en Bs se activarán cuando haya una cotización verificada.'}
                     {outdatedRate && <span className="rate-warning"> · Advertencia: revisar vigencia</span>}
                   </div>
