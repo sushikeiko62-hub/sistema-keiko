@@ -187,7 +187,7 @@ BEGIN
      IF coalesce(x->>'amountEntered','') !~ '^[0-9]{1,9}(\.[0-9]{1,2})?$' OR (x->>'amountEntered')::numeric<=0 THEN RAISE EXCEPTION 'Monto recibido inválido'; END IF;
      v_qty:=(x->>'amountEntered')::numeric;
      IF v_type IN ('Punto de venta','Pago móvil','Transferencia','Efectivo Bs') THEN
-       IF v_rate IS NULL OR v_rate<=0 OR coalesce(data #>> '{settings,bcvRateMeta,consultadoEn}','')='' THEN RAISE EXCEPTION 'Tasa BCV no verificada'; END IF;
+       IF v_rate IS NULL OR v_rate<=0 OR coalesce(data #>> '{settings,bcvRateMeta,consultadoEn}','')='' OR coalesce(data #>> '{settings,bcvRateMeta,moneda}','')<>'EUR' THEN RAISE EXCEPTION 'Tasa BCV no verificada'; END IF;
        v_price:=round(v_qty/v_rate,2);
      ELSE v_price:=round(v_qty,2); END IF;
      v_paid:=v_paid+v_price;
@@ -437,7 +437,7 @@ BEGIN
      IF EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'payroll','[]'::jsonb)) a WHERE a->>'employeeId'=v_id AND a->>'period'=v_period) THEN
        RAISE EXCEPTION 'Nómina ya pagada en este periodo'; END IF;
      v_rate:=nullif(st #>> '{settings,bsPerUsd}','')::numeric;
-     IF v_rate IS NULL OR v_rate<=0 OR coalesce(st #>> '{settings,bcvRateMeta,consultadoEn}','')='' THEN RAISE EXCEPTION 'BCV sin verificar'; END IF;
+     IF v_rate IS NULL OR v_rate<=0 OR coalesce(st #>> '{settings,bcvRateMeta,consultadoEn}','')='' OR coalesce(st #>> '{settings,bcvRateMeta,moneda}','')<>'EUR' THEN RAISE EXCEPTION 'BCV sin verificar'; END IF;
      v_salary:=(v_employee->>'salaryBs')::numeric;
      v_rows:=coalesce((select jsonb_agg(p->>'id') from jsonb_array_elements(coalesce(st->'employeePurchases','[]'::jsonb)) p
        where p->>'employeeId'=v_id and p->>'status'='pending' and coalesce(p->>'branchId','central')=branch),'[]'::jsonb);
