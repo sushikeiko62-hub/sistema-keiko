@@ -44,12 +44,12 @@ function SettingsPanel() {
 
       <div className="bcv-settings-card">
         <div className="panel-header">
-          <h3>Tasa oficial BCV · automática</h3>
+          <h3>Tasa euro BCV · automática</h3>
           <span className={'badge ' + (verificada && !desactualizada ? 'badge-approved' : 'badge-pending')}>
             {bcvStatus === 'consultando' ? 'Consultando' : bcvStatus === 'sin-conexion' ? 'Sin conexión' : desactualizada ? 'Revisar vigencia' : verificada ? 'Actualizada' : 'Pendiente'}
           </span>
         </div>
-        <div className="bcv-amount">{verificada ? moneyBs(db.settings.bsPerUsd) : 'Tasa no disponible'} <small>por 1 USD</small></div>
+        <div className="bcv-amount">{verificada ? moneyBs(db.settings.bsPerUsd) : 'Tasa no disponible'} <small>por 1 EUR</small></div>
         <p className="help">Fuente: {meta?.fuente || 'Sin sincronizar'}.</p>
         {meta?.fechaVigencia && <p className="help">Fecha de vigencia publicada: {meta.fechaVigencia}.</p>}
         {meta?.consultadoEn && <p className="help">Última consulta exitosa: {new Date(meta.consultadoEn).toLocaleString('es-VE')}.</p>}
