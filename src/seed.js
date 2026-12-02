@@ -178,5 +178,6 @@ export const SEED = {
 
   orders: [],
   sessions: [],
-  stockMovements: []
+  stockMovements: [],
+  fxTrades: []
 };
