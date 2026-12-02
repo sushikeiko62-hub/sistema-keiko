@@ -179,7 +179,7 @@ export default function Shell() {
 
           <div className="top-actions">
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
-              BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
+              Euro BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
             <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · ' + (user?.name || 'Usuario')) : 'Demostración local'}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
