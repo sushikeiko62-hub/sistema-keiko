@@ -26,7 +26,7 @@ const PROVEEDORES = [
   },
   {
     nombre: 'DolarAPI (euro oficial BCV)',
-    url: 'https://ve.dolarapi.com/v1/dolares/oficial',
+    url: 'https://ve.dolarapi.com/v1/euros/oficial',
     interpretar: data => ({
       tasa: Number(data.promedio),
       fechaVigencia: data.fechaActualizacion?.slice(0, 10) || null,
@@ -60,6 +60,7 @@ export async function obtenerTasaBCV() {
   for (const proveedor of PROVEEDORES) {
     try {
       const json = await consultarJson(proveedor.url);
+      if (json?.moneda && String(json.moneda).toUpperCase() !== 'EUR') throw Error('El proveedor devolvió otra moneda.');
       const datos = proveedor.interpretar(json);
 
       // Validamos el resultado antes de guardarlo para no convertir montos con datos vacíos.
