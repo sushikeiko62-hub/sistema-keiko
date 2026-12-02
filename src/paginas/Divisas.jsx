@@ -1,5 +1,6 @@
 /** Compra y venta de dólares: solo operaciones liquidadas en caja, sin préstamos. */
 import {useMemo,useState} from 'react';
+import {balanceTurno,validarDivisas} from '../lib/finance';
 import {Heading,Empty} from '../componentes/Comunes';
 import {moneyBs,money,useApp} from '../store';
 import {supabase} from '../lib/supabase';
@@ -11,18 +12,11 @@ export default function Divisas(){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [latest,setLatest]=useState(null);
  const branchId=db.settings.activeBranchId||'central';
- const available=useMemo(()=>{
-   if(!activeSession)return {bs:0,usd:0};
-   const orders=db.orders.filter(o=>o.paidAt&&o.paidAt>=activeSession.openedAt&&o.branchId===branchId);
-   const paid=orders.flatMap(o=>o.payments||[]);
-   const movements=activeSession.movements||[];
-   const delta=c=>movements.filter(m=>m.currency===c).reduce((s,m)=>s+(m.type==='in'?1:-1)*Number(m.amount||0),0);
-   return {bs:Number(activeSession.openingBs||0)+paid.reduce((s,p)=>s+Number(p.cashImpactBs||0),0)+delta('Bs'),
-   usd:Number(activeSession.openingUsd||0)+paid.reduce((s,p)=>s+Number(p.cashImpactUsd||0),0)+delta('USD')};
- },[db.orders,activeSession,branchId]);
- const amountUsd=Number(usd),effectiveRate=Number(rate),amountBs=Math.round(amountUsd*effectiveRate*100)/100;
- const valid=Number.isFinite(amountUsd)&&amountUsd>0&&Math.round(amountUsd*100)/100===amountUsd&&Number.isFinite(effectiveRate)&&effectiveRate>0&&person.trim().length>=2;
- const enough=kind==='buy'?amountBs<=available.bs+0.001:amountUsd<=available.usd+0.001;
+ const available=useMemo(()=>balanceTurno(activeSession,db.orders,branchId),[activeSession,db.orders,branchId]);
+ const validation=validarDivisas({kind,usd,rate,person},available);
+ const amountUsd=Number(usd),effectiveRate=Number(rate),amountBs=validation.bs||0;
+ const valid=validation.ok||validation.reason==='Saldo insuficiente';
+ const enough=validation.ok;
  const submit=async()=>{
    if(!cloudConfigured||!activeSession||!valid||!enough||busy||!allowed)return;
    setBusy(true);setMessage('');
