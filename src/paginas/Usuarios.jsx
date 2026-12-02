@@ -9,9 +9,12 @@ import { PANTALLAS, PERMISOS_ROL } from '../permisos';
 import { moneyBs, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading } from '../componentes/Comunes';
+import { supabase } from '../lib/supabase';
 
 export default function UsersPage() {
-  const { db, update } = useApp();
+  const { db, update, cloudConfigured, user, refreshCloud } = useApp();
+  const [cloudEditing,setCloudEditing]=useState(null);
+  const [cloudNotice,setCloudNotice]=useState('');
   const [selectedUser,setSelectedUser]=useState(db.users[0]?.id || null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -20,6 +23,48 @@ export default function UsersPage() {
   const [pendingStatus, setPendingStatus] = useState(() => Object.fromEntries(db.users.map(u => [u.id, u.active])));
 
   const duplicated = useMemo(() => db.users.some(u => u.username === username), [db.users, username]);
+
+  if (cloudConfigured) {
+    const allowed = user?.role === 'owner';
+    const chosen = db.users.find(u => u.id === cloudEditing?.id);
+    const save = async () => {
+      if (!allowed || !chosen || chosen.role === 'owner') return;
+      try {
+        const {error} = await supabase.from('profiles').update({
+          active: cloudEditing.active,
+          permissions: cloudEditing.permissions,
+          branch_id: cloudEditing.branchId
+        }).eq('id', chosen.id);
+        if(error) throw error;
+        await refreshCloud();
+        setCloudEditing(null);
+        setCloudNotice('Permisos guardados en Supabase.');
+      } catch(e) {setCloudNotice(e.message);}
+    };
+    return <>
+      <Heading title="Usuarios y permisos" subtitle="Identidades reales de Supabase Auth · permisos independientes por pantalla" />
+      <section className="panel narrow">
+        <h2>Cuentas existentes</h2>
+        <p className="help">El alta de una cuenta se realiza en Supabase Auth; aquí el dueño gestiona los perfiles que ya están registrados. Ninguna contraseña se guarda en el navegador.</p>
+        {db.users.map(u => <div className="list-line" key={u.id}>
+          <div><strong>{u.name}</strong><small>{u.role} · {u.branchId || 'central'} · {u.active ? 'Activo' : 'Inactivo'}</small></div>
+          {allowed && u.role !== 'owner' && <button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button>}
+        </div>)}
+      </section>
+      {cloudEditing && chosen && <section className="panel narrow">
+        <h2>Editar permisos de {chosen.name}</h2>
+        <label>Sucursal<select value={cloudEditing.branchId} onChange={e=>setCloudEditing(s=>({...s,branchId:e.target.value}))}>
+          {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+        </select></label>
+        <label className="permission-check"><input type="checkbox" checked={cloudEditing.active} onChange={e=>setCloudEditing(s=>({...s,active:e.target.checked}))}/> Cuenta activa</label>
+        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+          <input type="checkbox" checked={cloudEditing.permissions.includes(id)} onChange={e=>setCloudEditing(s=>({...s,permissions:e.target.checked?[...new Set([...s.permissions,id])]:s.permissions.filter(p=>p!==id)}))}/>{label}
+        </label>)}</div>
+        <div className="row"><button className="btn muted" onClick={()=>setCloudEditing(null)}>Cancelar</button><button className="btn primary" onClick={save}>Guardar permisos en Supabase</button></div>
+      </section>}
+      {cloudNotice && <p className="feedback">{cloudNotice}</p>}
+    </>;
+  }
 
   return (
     <>

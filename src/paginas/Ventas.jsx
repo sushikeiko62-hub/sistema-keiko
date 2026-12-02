@@ -23,6 +23,10 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
       equivalentUsd: toUsd(row.amountEntered, row.method, rate)
     }));
 
+  if (cleanRows.some(row => row.method === 'Pago móvil' && !/^[0-9]{4}$/.test(String(row.reference || '').trim()))) {
+    return { error: 'Pago móvil: introduce los cuatro últimos dígitos de la referencia.' };
+  }
+
   const totalReceivedUsd = cleanRows.reduce((sum, row) => sum + row.equivalentUsd, 0);
   if (totalReceivedUsd + 1e-8 < totalUsd) {
     return { error: 'El monto recibido no cubre el total del pedido.' };
@@ -50,6 +54,7 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
       id: row.id,
       method: row.method,
       amountEntered: row.amountEntered,
+      reference: String(row.reference || '').trim(),
       amountUsd: Number(amountUsd.toFixed(2)),
       currency: isBsMethod(row.method) ? 'Bs' : 'USD',
       changeUsd: Number(changeUsd.toFixed(2)),
@@ -72,7 +77,7 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
 }
 
 export default function Sales() {
-  const { db, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession } = useApp();
+  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
   const [query, setQuery] = useState('');
@@ -86,7 +91,8 @@ export default function Sales() {
   const rate = Number(db.settings.bsPerUsd || 1);
   const hasVerifiedRate = hayTasaVerificada(db.settings);
   const outdatedRate = hasVerifiedRate && tasaPuedeEstarDesactualizada(db.settings);
-  const readyOrders = db.orders.filter(o => o.status === 'ready' && (o.branchId||'central')===(db.settings.activeBranchId||'central')).sort((a, b) => (a.readyAt || a.createdAt).localeCompare(b.readyAt || b.createdAt));
+  const assignedDeliveryOrders = new Set(db.trips.filter(t => t.status === 'assigned').flatMap(t => t.orderIds || []));
+  const readyOrders = db.orders.filter(o => o.status === 'ready' && (o.origin !== 'delivery' || !cloudConfigured) && !assignedDeliveryOrders.has(o.id) && (o.branchId||'central')===(db.settings.activeBranchId||'central')).sort((a, b) => (a.readyAt || a.createdAt).localeCompare(b.readyAt || b.createdAt));
   const categories = ['Todos', ...new Set(db.products.map(p => p.category))];
   const current = db.orders.find(o => o.id === selected && (o.branchId||'central')===(db.settings.activeBranchId||'central'));
   const isPending = current?.status === 'pending';
@@ -101,10 +107,10 @@ export default function Sales() {
 
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
 
-  const orderSubmit = () => {
+  const orderSubmit = async () => {
     if (!items.length) return;
     try {
-      const o = submitOrder(items, 'local', tableId || undefined);
+      const o = await submitOrder(items, 'local', tableId || undefined);
       setItems([]);
       setSelected(o.id);
       setTableId('');
@@ -114,14 +120,14 @@ export default function Sales() {
     }
   };
 
-  const pay = () => {
+  const pay = async () => {
     if (!current) return;
     const built = buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
       return;
     }
-    const err = payOrder(current.id, built.payments);
+    const err = await payOrder(current.id, built.payments);
     setMsg(err || 'Pago aprobado: pedido enviado a cocina.');
     if (!err) setEdit(false);
   };
@@ -151,7 +157,7 @@ export default function Sales() {
                   <strong>{o.tableId ? db.tables.find(t => t.id === o.tableId)?.name : o.origin === 'delivery' ? 'Delivery' : 'Mostrador'} · Orden #{o.id.slice(-6)}</strong>
                   <small>{o.items.map(i => `${i.qty} × ${i.name}`).join(' · ')}</small>
                 </div>
-                <button className="btn primary" onClick={() => setStatus(o.id, 'delivered')}>Marcar entregado</button>
+                <button className="btn primary" onClick={async () => {try{await setStatus(o.id,'delivered');setMsg('Entrega registrada.');}catch(e){setMsg(e.message)}}}>Marcar entregado</button>
               </div>
             ))}
           </div>
@@ -256,6 +262,16 @@ export default function Sales() {
                             Monto recibido {isBsMethod(row.method) ? '(Bs)' : '(USD)'}
                             <input type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
                           </label>
+                          {row.method === 'Pago móvil' && (
+                            <label>
+                              Últimos 4 dígitos de referencia (obligatorio)
+                              <input
+                                type="text" inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+                                placeholder="Ej. 1234" value={row.reference || ''}
+                                onChange={e => updatePaymentLine(row.id, { reference: e.target.value.replace(/\D/g, '').slice(0,4) })}
+                              />
+                            </label>
+                          )}
                           <div className="payment-conversion">
                             Equivale a <b>{equivalent === null ? 'Pendiente BCV' : money(equivalent)}</b>
                           </div>
@@ -298,8 +314,8 @@ export default function Sales() {
                   {edit && (
                     <div className="edit-box">
                       <p>Editar cantidades antes de pagar</p>
-                      <CartRows items={current.items} setItems={v => {
-                        try { editOrder(current.id, v); }
+                      <CartRows items={current.items} setItems={async v => {
+                        try { await editOrder(current.id, v); }
                         catch (e) { setMsg(String(e)); }
                       }} />
                     </div>
@@ -316,6 +332,11 @@ export default function Sales() {
             </div>
           )}
 
+          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password,mfaCode) => {
+            if (cloudConfigured) await cancelWithManager(email,password,mfaCode,cancelPending,'Anulación autorizada por el dueño');
+            else { if (!await authorize(email,password,mfaCode,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
+            setCancelPending(null);setMsg('Pedido anulado con autorización.');
+          }} />}
           {msg && <p className="feedback">{msg}</p>}
           {!activeSession && <p className="help">Abre una caja en el módulo Caja antes de cobrar.</p>}
         </aside>

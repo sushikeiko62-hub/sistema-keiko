@@ -4,7 +4,7 @@ import {ArrowRight, Truck} from 'lucide-react';
 import {useApp,uid,moneyBs} from '../store';
 import {Heading} from '../componentes/Comunes';
 export default function DeliveryAdmin(){
- const {db,user,update}=useApp();
+ const {db,user,update,cloudConfigured,operate}=useApp();
  const branchId=db.settings.activeBranchId||'central';
  const [driverId,setDriverId]=useState('');
  const [selected,setSelected]=useState([]);
@@ -13,9 +13,10 @@ export default function DeliveryAdmin(){
  const [notice,setNotice]=useState('');
  const drivers=db.employees.filter(e=>e.active&&e.branchId===branchId);
  const occupied=new Set(db.trips.flatMap(t=>t.orderIds||[]));
- const deliveries=db.orders.filter(o=>o.branchId===branchId&&o.origin==='delivery'&&o.status!=='cancelled'&&!occupied.has(o.id));
- const assign=()=>{
+ const deliveries=db.orders.filter(o=>o.branchId===branchId&&o.origin==='delivery'&&o.status==='ready'&&!occupied.has(o.id));
+ const assign=async ()=>{
   if(!driverId||!selected.length)return;
+  if(cloudConfigured){ try{await operate('assign_trip',{driverId,orderIds:selected,branchId});setSelected([]);setNotice('Viaje asignado en la nube.');}catch(e){setNotice(e.message);}return;}
   update(s=>{s.trips.unshift({id:uid(),branchId,driverId,orderIds:selected,createdAt:new Date().toISOString(),assignedBy:user.id,status:'assigned'});return s;});
   setSelected([]);setNotice('Viaje asignado y registrado.');
  };
@@ -31,11 +32,12 @@ export default function DeliveryAdmin(){
  <button className="btn primary full" disabled={!driverId||!selected.length} onClick={assign}>Crear viaje</button></section></div>
  <section className="panel"><h2>Viajes registrados</h2>
  {db.trips.filter(t=>t.branchId===branchId).map(t=><div className="list-line" key={t.id}><div><strong>{db.employees.find(e=>e.id===t.driverId)?.name||'Repartidor'}</strong><small>{t.orderIds.length} pedido(s) · {new Date(t.createdAt).toLocaleString('es-VE')} · {t.status}</small></div>
- <button className="btn muted" disabled={t.status==='delivered'} onClick={()=>update(s=>{s.trips.find(x=>x.id===t.id).status='delivered';return s;})}>Marcar entregado</button></div>)}
+ <button className="btn muted" disabled={t.status==='delivered'} onClick={async ()=>{if(cloudConfigured){try{await operate('trip_delivered',{tripId:t.id,branchId});setNotice('Entrega confirmada.');}catch(e){setNotice(e.message);}return;}update(s=>{s.trips.find(x=>x.id===t.id).status='delivered';return s;});}}>Marcar entregado</button></div>)}
  </section>
  <section className="panel narrow"><h2>Carrera adicional</h2><label>Descripción<input value={extraTitle} onChange={e=>setExtraTitle(e.target.value)}/></label><label>Tarifa fija definida (Bs)<input type="number" min="0" value={extraFee} onChange={e=>setExtraFee(e.target.value)}/></label>
  <label>Repartidor<select value={driverId} onChange={e=>setDriverId(e.target.value)}><option value="">Seleccionar</option>{drivers.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select></label>
- <button className="btn muted" disabled={!driverId||!extraTitle.trim()||Number(extraFee)<=0} onClick={()=>{
+ <button className="btn muted" disabled={!driverId||!extraTitle.trim()||Number(extraFee)<=0} onClick={async ()=>{
+  if(cloudConfigured){try{await operate('extra_trip',{driverId,description:extraTitle,feeBs:Number(extraFee),branchId});setExtraTitle('');setExtraFee('');setNotice('Carrera registrada en la nube.');}catch(e){setNotice(e.message);}return;}
   update(s=>{s.extraTrips ||= [];s.extraTrips.unshift({id:uid(),at:new Date().toISOString(),driverId,branchId,description:extraTitle,feeBs:Number(extraFee),by:user.id});return s;});setExtraTitle('');setExtraFee('');setNotice('Carrera adicional registrada.');
  }}>Registrar carrera adicional</button>
  {(db.extraTrips||[]).filter(t=>t.branchId===branchId).map(t=><div className="list-line" key={t.id}><span>{t.description}</span><b>{moneyBs(t.feeBs)}</b></div>)}

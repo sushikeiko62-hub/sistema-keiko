@@ -9,4 +9,5 @@ export const roles = {
     cashier: 'Cajero',
     branch: 'Sucursal',
     kitchen: 'Cocina',
+    delivery: 'Delivery',
 };

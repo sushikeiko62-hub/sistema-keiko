@@ -71,27 +71,27 @@ function SettingsPanel() {
 
 
 export default function Configuraciones(){
- const {db,update}=useApp();
+ const {db,update,cloudConfigured,cloudState}=useApp();
  const [pendiente,setPendiente]=useState(null);
  const [mensaje,setMensaje]=useState('');
  const exportar=()=>{const blob=new Blob([JSON.stringify({version:'sushi-keiko-v4-local',fecha:new Date().toISOString(),datos:db},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='sushi-keiko-respaldo-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);};
  const importar=async(file)=>{try{const raw=JSON.parse(await file.text());if(!raw?.datos || !Array.isArray(raw.datos.users)||!Array.isArray(raw.datos.orders))throw Error('Formato incompatible');setPendiente({tipo:'restaurar',datos:raw.datos});setMensaje('');}catch(e){setMensaje('No se pudo leer el respaldo: '+e.message);}};
  return <><Heading title="Configuraciones" subtitle="Ajustes del restaurante, reinicio y respaldo manual de demostración."/>
  <section className="panel narrow"><h2>Estado de la nube</h2>
- <p className="help"><strong>Sin conexión a PostgreSQL.</strong> Este ZIP contiene la estructura SQL y las instrucciones de integración, pero todavía no transmite pedidos, usuarios o nómina a una base de datos real.</p>
- <p className="help">La versión en línea usará autenticación segura, permisos por sucursal, sincronización y respaldos cifrados independientes.</p>
+ <p className="help"><strong>{cloudConfigured && cloudState.ready ? 'Conectado a PostgreSQL (fase 1, dueño)' : 'Conexión no disponible'}.</strong> {cloudConfigured ? 'Los módulos internos comparten un estado central con control de revisión. No utilizar esta fase con cobros reales hasta habilitar transacciones por rol.' : 'Configura Supabase para habilitar la nube.'}</p>
+ <p className="help">Pendiente: flujos por empleado y sucursal, respaldo independiente y transacciones POS normalizadas.</p>
  </section>
  <SettingsPanel/>
  <section className="panel narrow"><h2>Copias de seguridad</h2>
  <p className="help">Descarga un respaldo JSON de los datos locales. No reemplaza los respaldos automáticos independientes de PostgreSQL y archivos en la nube.</p>
  <div className="row"><button className="btn primary" onClick={exportar}>Descargar respaldo local</button></div>
- <label>Importar respaldo local (requiere autorización)<input type="file" accept="application/json,.json" onChange={e=>{const file=e.target.files?.[0];if(file)importar(file);e.target.value='';}}/></label>
+ {!cloudConfigured && <label>Importar respaldo local (requiere autorización)<input type="file" accept="application/json,.json" onChange={e=>{const file=e.target.files?.[0];if(file)importar(file);e.target.value='';}}/></label>}
  </section>
  <section className="panel narrow"><h2>Reiniciar datos de demostración</h2>
- <p className="help">Acción destructiva solo para pruebas. No reinicia una caja real ni restablece datos de producción.</p>
- <button className="btn muted" onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
+ <p className="help">Deshabilitado cuando la nube está conectada para evitar pérdidas o restauraciones no autorizadas.</p>
+ <button className="btn muted" disabled={cloudConfigured} onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
  {mensaje&&<p className="feedback">{mensaje}</p>}
- {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña de un dueño o administrador.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
+ {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña del dueño.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
    if(pendiente.tipo==='reiniciar'){[KEY,'sushi-keiko-prototype-v2','sushi-keiko-prototype-v1','koi-sushi-prototype-v1'].forEach(k=>localStorage.removeItem(k));window.location.reload();}
    else {localStorage.setItem(KEY,JSON.stringify(pendiente.datos));window.location.reload();}
  }}/>}</>;

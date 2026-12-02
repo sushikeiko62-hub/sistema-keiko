@@ -8,7 +8,8 @@ import { money, moneyBs, orderTotal, paymentOptions, uid, useApp } from '../stor
 import { Heading, Stat } from '../componentes/Comunes';
 
 export default function Cash() {
-  const { db, user, update, activeSession } = useApp();
+  const { db, user, update, activeSession, cloudConfigured, operate } = useApp();
+  const [notice,setNotice] = useState('');
   const [openBs, setOpenBs] = useState('0');
   const [openUsd, setOpenUsd] = useState('0');
   const [countBs, setCountBs] = useState('');
@@ -64,7 +65,8 @@ export default function Cash() {
             Efectivo inicial en USD
             <input type="number" min="0" value={openUsd} onChange={e => setOpenUsd(e.target.value)} />
           </label>
-          <button className="btn primary full" onClick={() => {
+          <button className="btn primary full" onClick={async () => {
+            if (cloudConfigured) { try { await operate('open_shift', { openingBs: Number(openBs)||0, openingUsd: Number(openUsd)||0, branchId: db.settings.activeBranchId }); setNotice('Caja abierta y guardada en la nube.'); } catch(e) { setNotice(e.message); } return; }
             update(s => {
               s.sessions.unshift({
                 id: uid(),
@@ -124,7 +126,8 @@ export default function Cash() {
                 Motivo
                 <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej. Cambio o gasto menor" />
               </label>
-              <button className="btn muted full" disabled={!reason.trim() || Number(amount) <= 0} onClick={() => {
+              <button className="btn muted full" disabled={!reason.trim() || Number(amount) <= 0} onClick={async () => {
+                if (cloudConfigured) { try { await operate('cash_move', {sessionId: activeSession.id, type, currency, amount: Number(amount), reason, branchId: db.settings.activeBranchId }); setAmount(''); setReason(''); setNotice('Movimiento guardado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
                   session.movements.push({ id: uid(), date: new Date().toISOString(), type, currency, amount: Number(amount), reason });
@@ -138,7 +141,7 @@ export default function Cash() {
 
           <section className="panel narrow">
             <h2>Cierre de caja</h2>
-            <p className="muted-text">Cuenta el efectivo real en cada moneda.</p>
+            <p className="muted-text">Cuenta el efectivo real en cada moneda. Si existe una diferencia, el cierre se bloqueará hasta que se revise y concilie; no registres movimientos ficticios para cuadrarlo.</p>
             <label>
               Efectivo contado Bs
               <input type="number" min="0" value={countBs} onChange={e => setCountBs(e.target.value)} />
@@ -150,10 +153,14 @@ export default function Cash() {
             {countBs !== '' && countUsd !== '' && (
               <div className="notice">
                 Diferencia Bs: {moneyBs(Number(countBs) - calculate('Bs'))} · Diferencia USD: {money(Number(countUsd) - calculate('USD'))}
+                {(Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01) && (
+                  <p className="error">Descuadre detectado. No puedes cerrar la caja hasta conciliarlo con los registros reales.</p>
+                )}
               </div>
             )}
-            <button className="btn primary full" disabled={countBs === '' || countUsd === ''} onClick={() => {
+            <button className="btn primary full" disabled={countBs === '' || countUsd === '' || Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01} onClick={async () => {
               if (window.confirm('¿Confirmar cierre de caja?')) {
+                if (cloudConfigured) { try { await operate('close_shift', {sessionId: activeSession.id, countedBs: Number(countBs), countedUsd: Number(countUsd), branchId: db.settings.activeBranchId }); setNotice('Cierre registrado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
                   session.closedAt = new Date().toISOString();
@@ -168,6 +175,7 @@ export default function Cash() {
         </>
       )}
 
+      {notice && <p className="feedback" role="status">{notice}</p>}
       {db.sessions.filter(s => !!s.closedAt).length > 0 && (
         <section className="panel">
           <h2>Historial de cierres</h2>

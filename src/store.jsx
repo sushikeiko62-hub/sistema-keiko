@@ -7,6 +7,10 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { hayTasaVerificada, obtenerTasaBCV } from './servicios/tasaBCV';
 import { SEED } from './seed';
 import { permisoUsuario } from './permisos';
+import { supabase, cloudConfigured } from './lib/supabase';
+import { fetchOwnerContext, readCloudState, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
+import { executeOperation, executeWithManager } from './lib/operatorApi';
+import { inspectOwnerMfa } from './lib/mfa';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
 export const KEY = 'sushi-keiko-prototype-v3';
@@ -151,6 +155,14 @@ export const useApp = () => {
 // ESTADO GENERAL: comparte pedidos, usuarios, caja, inventario y productos entre pantallas.
 export function AppProvider({ children }) {
   const [db, setDb] = useState(loadDb);
+  const [cloudState, setCloudState] = useState({ loading: cloudConfigured, ready: false, error: '' });
+  const [mfaGate, setMfaGate] = useState({ required: false });
+  const cloudReadyRef = useRef(false);
+  const cloudDbRef = useRef(null);
+  const cloudRevisionRef = useRef(0);
+  const cloudProfilesRef = useRef([]);
+  const cloudOwnerRef = useRef(null);
+  const cloudWriteQueue = useRef(Promise.resolve());
   const [bcvStatus, setBcvStatus] = useState('consultando');
   const [bcvError, setBcvError] = useState('');
   const rateRequest = useRef(null);
@@ -158,16 +170,22 @@ export function AppProvider({ children }) {
   // SINCRONIZACIÓN BCV: actualiza la tasa automáticamente y la guarda en localStorage.
   // Si no hay conexión, conserva la última tasa verificada y muestra el aviso de error.
   const syncBcvRate = () => {
+    // La tasa compartida solo la actualiza el dueño; el personal lee el valor de Supabase.
+    if (cloudConfigured && cloudOwnerRef.current?.role !== 'owner') {
+      setBcvStatus('centralizada');
+      return Promise.resolve(null);
+    }
     if (rateRequest.current) return rateRequest.current;
     setBcvStatus('consultando');
     setBcvError('');
 
     const tarea = obtenerTasaBCV()
       .then(({ bsPerUsd, meta }) => {
-        setDb(previous => ({
-          ...previous,
-          settings: { ...previous.settings, bsPerUsd, bcvRateMeta: meta }
-        }));
+        if (cloudConfigured) {
+          update(state => ({ ...state, settings: { ...state.settings, bsPerUsd, bcvRateMeta: meta } }));
+        } else {
+          setDb(previous => ({ ...previous, settings: { ...previous.settings, bsPerUsd, bcvRateMeta: meta } }));
+        }
         setBcvStatus('actualizada');
         return { bsPerUsd, meta };
       })
@@ -183,6 +201,7 @@ export function AppProvider({ children }) {
   };
 
   useEffect(() => {
+    if (cloudConfigured && !cloudState.ready) return;
     syncBcvRate();
     // Se vuelve a consultar periódicamente sin exigir un servidor propio.
     const interval = setInterval(syncBcvRate, 30 * 60 * 1000);
@@ -192,48 +211,195 @@ export function AppProvider({ children }) {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
-  const [userId, setUserId] = useState(() => sessionStorage.getItem('sushi-keiko-user') || sessionStorage.getItem('koi-user'));
+  }, [cloudState.ready]);
+  const [userId, setUserId] = useState(() => cloudConfigured ? null : sessionStorage.getItem('sushi-keiko-user') || sessionStorage.getItem('koi-user'));
 
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(db));
+    if (!cloudConfigured) localStorage.setItem(KEY, JSON.stringify(db));
   }, [db]);
 
-  const update = (fn) => setDb(prev => fn(structuredClone(prev)));
+  const fetchCloud = async () => {
+    // MFA del propietario se comprueba ANTES de leer datos internos.
+    const gate = await inspectOwnerMfa();
+    if (gate.required) {
+      cloudReadyRef.current = false;
+      cloudOwnerRef.current = null;
+      cloudDbRef.current = null;
+      setUserId(null);
+      setMfaGate(gate);
+      setCloudState({ loading: false, ready: false, error: '' });
+      return true; // Login correcto; falta completar segundo factor en su pantalla.
+    }
+    setMfaGate({ required: false });
+    const ctx = await fetchOwnerContext();
+    if (!ctx) {
+      setMfaGate({ required: false });
+      cloudReadyRef.current = false;
+      cloudOwnerRef.current = null;
+      setUserId(null);
+      setCloudState({ loading: false, ready: false, error: '' });
+      return false;
+    }
+    const snapshot = await readCloudState(ctx.current);
+    cloudProfilesRef.current = ctx.profiles;
+    cloudOwnerRef.current = ctx.current;
+    cloudDbRef.current = withCloudProfiles(snapshot.payload, ctx.profiles);
+    cloudRevisionRef.current = snapshot.revision;
+    cloudReadyRef.current = true;
+    setDb(cloudDbRef.current);
+    setUserId(ctx.user.id);
+    setCloudState({ loading: false, ready: true, error: '' });
+    return true;
+  };
+
+  useEffect(() => {
+    if (!cloudConfigured) return;
+    let mounted = true;
+    const boot = async () => {
+      try { await fetchCloud(); }
+      catch (error) { if (mounted) setCloudState({ loading: false, ready: false, error: error.message }); }
+    };
+    boot();
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setMfaGate({ required: false });
+        cloudReadyRef.current = false;
+        cloudOwnerRef.current = null;
+        setUserId(null);
+        setCloudState({ loading: false, ready: false, error: '' });
+      }
+      // El login ejecuta fetchCloud directamente después de autenticar.
+    });
+    return () => { mounted = false; authListener.subscription.unsubscribe(); };
+  }, []);
+
+  // Sincronización de lectura desde otros dispositivos: no aplica cambios locales sin confirmar.
+  useEffect(() => {
+    if (!cloudConfigured || !cloudState.ready) return;
+    let active = true;
+    const poll = async () => {
+      if (!cloudReadyRef.current || !cloudOwnerRef.current) return;
+      try {
+        const snapshot = await readCloudState(cloudOwnerRef.current);
+        if (!active || snapshot.revision === cloudRevisionRef.current) return;
+        // La cola evita sustituir un cambio que aún está siendo guardado.
+        await cloudWriteQueue.current;
+        if (!active || snapshot.revision <= cloudRevisionRef.current) return;
+        cloudRevisionRef.current = snapshot.revision;
+        cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
+        setDb(cloudDbRef.current);
+      } catch (error) { if (active) setCloudState(s => ({ ...s, error: error.message })); }
+    };
+    const timer = setInterval(poll, 3500);
+    const onFocus = () => { poll(); };
+    window.addEventListener('focus', onFocus);
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', onFocus); };
+  }, [cloudState.ready]);
+
+  // Todas las pantallas usan update; en modo nube cada escritura se confirma en
+  // PostgreSQL mediante comparación de revisión para evitar sobrescrituras silenciosas.
+  const update = (fn) => {
+    if (!cloudConfigured) {
+      setDb(prev => fn(structuredClone(prev)));
+      return Promise.resolve(true);
+    }
+    const task = cloudWriteQueue.current.then(async () => {
+      if (!cloudReadyRef.current || cloudOwnerRef.current?.role !== 'owner') {
+        throw Error('Sesión de propietario no autorizada para guardar.');
+      }
+      const next = fn(structuredClone(cloudDbRef.current));
+      const revision = await commitCloudState(cloudRevisionRef.current, next);
+      cloudRevisionRef.current = revision;
+      cloudDbRef.current = withCloudProfiles(next, cloudProfilesRef.current);
+      setDb(cloudDbRef.current);
+      setCloudState(s => ({ ...s, error: '' }));
+      return true;
+    });
+    cloudWriteQueue.current = task.catch(() => {});
+    return task.catch(async error => {
+      try { await fetchCloud(); } catch { /* conservar el error visible */ }
+      setCloudState(s => ({ ...s, error: 'No se guardó en la nube: ' + error.message }));
+      return false;
+    });
+  };
+  const operate = async (action, data = {}) => {
+    if (!cloudConfigured) throw Error('Las operaciones seguras requieren la conexión con Supabase.');
+    const task = cloudWriteQueue.current.then(async () => {
+      if (!cloudReadyRef.current) throw Error('Inicia sesión antes de operar.');
+      const result = await executeOperation(action, data);
+      await fetchCloud();
+      setCloudState(s => ({ ...s, error: '' }));
+      return result.result;
+    });
+    cloudWriteQueue.current = task.catch(() => {});
+    try { return await task; }
+    catch (error) {
+      setCloudState(s => ({ ...s, error: 'Operación rechazada: ' + error.message }));
+      throw error;
+    }
+  };
+  const employeePurchaseWithManager = async (email, password, mfaCode, employeeId, items) => {
+    await executeWithManager(email,password,mfaCode,'employee_purchase',{employeeId,items:items.map(i=>({productId:i.productId,qty:i.qty})),branchId:db.settings.activeBranchId});
+    await fetchCloud();
+    return true;
+  };
+  const cancelWithManager = async (email, password, mfaCode, orderId, reason) => {
+    await executeWithManager(email, password, mfaCode, 'cancel_order', { orderId, reason, branchId: db.settings.activeBranchId });
+    await fetchCloud();
+    return true;
+  };
   const user = db.users.find(u => u.id === userId && u.active) || null;
 
-  // INICIO DE SESIÓN: valida las credenciales de demostración guardadas localmente.
-  const login = (username, password) => {
-    const found = db.users.find(u => u.active && u.username === username.trim() && u.password === password);
-    if (!found) return false;
-    setUserId(found.id);
-    sessionStorage.setItem('sushi-keiko-user', found.id);
-    return true;
+  // Cuentas reales: el correo y la contraseña se validan en Supabase Auth.
+  const login = async (username, password) => {
+    if (!cloudConfigured) {
+      if (!import.meta.env.DEV) return false; // Nunca habilitar demo en un build público.
+      const found = db.users.find(u => u.active && u.username === username.trim() && u.password === password);
+      if (!found) return false;
+      setUserId(found.id);
+      sessionStorage.setItem('sushi-keiko-user', found.id);
+      return true;
+    }
+    const { error } = await supabase.auth.signInWithPassword({ email: username.trim(), password });
+    if (error) { setCloudState(s => ({ ...s, error: error.message })); return false; }
+    try { return await fetchCloud(); }
+    catch (e) {
+      await supabase.auth.signOut();
+      setCloudState({ loading: false, ready: false, error: e.message });
+      return false;
+    }
   };
-
-  // SALIDA: cierra la sesión del usuario en este navegador.
-  const logout = () => {
+  const logout = async () => {
     setUserId(null);
-    sessionStorage.removeItem('sushi-keiko-user');
-    sessionStorage.removeItem('koi-user');
+    setMfaGate({ required: false });
+    if (cloudConfigured) {
+      cloudReadyRef.current = false;
+      cloudOwnerRef.current = null;
+      await supabase.auth.signOut();
+      setCloudState({ loading: false, ready: false, error: '' });
+    } else {
+      sessionStorage.removeItem('sushi-keiko-user');
+      sessionStorage.removeItem('koi-user');
+    }
   };
 
-  // Validación local SOLO para demostración. En línea requiere Supabase Auth + servidor.
-  const validateManager = (username, password) => db.users.find(u =>
+  const validateManager = (username, password) => cloudConfigured ? null : db.users.find(u =>
     u.active && ['owner','admin'].includes(u.role) && u.username === username.trim() && u.password === password) || null;
-  const authorize = (username,password,action,details={}) => {
-    const manager=validateManager(username,password);
-    if(!manager) return false;
-    update(s=>{
-      s.authorizations.unshift({id:uid(),at:new Date().toISOString(),actorId:user?.id,managerId:manager.id,action,details});
+  const authorize = async (username, password, mfaCode, action, details = {}) => {
+    const manager = cloudConfigured
+      ? (await confirmManagerPassword(username, password, mfaCode) ? cloudOwnerRef.current : null)
+      : validateManager(username, password);
+    if (!manager) return false;
+    return await update(s => {
+      s.authorizations.unshift({ id: uid(), at: new Date().toISOString(), actorId: user?.id,
+        managerId: manager.id, action, details });
       return s;
     });
-    return true;
   };
   const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
 
   // CREAR PEDIDO: lo registra como pendiente de pago.
-  const submitOrder = (items, origin, tableId, customer, address) => {
+  const submitOrder = async (items, origin, tableId, customer, address) => {
     if (!items.length) throw Error('El carrito está vacío');
     const order = {
       id: uid(),
@@ -247,14 +413,17 @@ export function AppProvider({ children }) {
       version: 1,
       branchId: db.settings.activeBranchId || 'central'
     };
-    update(s => ({ ...s, orders: [order, ...s.orders] }));
+    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, branchId: db.settings.activeBranchId });
+    const ok = await update(s => ({ ...s, orders: [order, ...s.orders] }));
+    if (!ok) throw Error('El pedido no pudo guardarse en la nube.');
     return order;
   };
 
   // EDITAR PEDIDO: permite cambios solo mientras esté pendiente.
-  const editOrder = (id, items) => {
+  const editOrder = async (id, items) => {
     if (!items.length) throw Error('El pedido debe contener productos');
-    update(s => {
+    if (cloudConfigured) return operate('edit_order', { orderId: id, items: items.map(i => ({ productId: i.productId, qty: i.qty })), branchId: db.settings.activeBranchId });
+    return update(s => {
       const o = s.orders.find(o => o.id === id);
       if (!o || o.status !== 'pending') throw Error('Pedido bloqueado');
       o.items = structuredClone(items);
@@ -264,7 +433,7 @@ export function AppProvider({ children }) {
   };
 
   // CANCELAR PEDIDO: desactiva órdenes aún no pagadas y conserva el historial.
-  const cancelOrder = (id, reason) => update(s => {
+  const cancelOrder = (id, reason) => cloudConfigured ? operate('cancel_order', { orderId: id, reason, branchId: db.settings.activeBranchId }) : update(s => {
     const o = s.orders.find(o => o.id === id);
     if (!o || o.status !== 'pending') throw Error('Solo se pueden cancelar pedidos sin pagar');
     o.status = 'cancelled';
@@ -275,7 +444,7 @@ export function AppProvider({ children }) {
   });
 
   // CONFIRMAR PAGO: registra el cobro mixto, aplica vuelto y descuenta ingredientes según receta.
-  const payOrder = (id, payments) => {
+  const payOrder = async (id, payments) => {
     const order = db.orders.find(o => o.id === id);
     if (!order || order.status !== 'pending') return 'El pedido ya no está pendiente.';
     if(order.branchId !== (db.settings.activeBranchId||'central'))return 'La comanda pertenece a otra sucursal.';
@@ -313,7 +482,13 @@ export function AppProvider({ children }) {
       }
     }
 
-    update(s => {
+    if (cloudConfigured) {
+      try {
+        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), branchId: db.settings.activeBranchId });
+        return null;
+      } catch (error) { return error.message; }
+    }
+    const saved = await update(s => {
       const target = s.orders.find(o => o.id === id);
       if (!target || target.status !== 'pending') throw Error('Pedido modificado');
 
@@ -345,11 +520,11 @@ export function AppProvider({ children }) {
       return s;
     });
 
-    return null;
+    return saved ? null : 'No se pudo confirmar el cobro en la nube. Verifica antes de reintentar.';
   };
 
   // ESTADOS: controla la transición de la preparación y la entrega.
-  const setStatus = (id, status) => update(s => {
+  const setStatus = (id, status) => cloudConfigured ? operate('order_status', { orderId: id, status, branchId: db.settings.activeBranchId }) : update(s => {
     const o = s.orders.find(x => x.id === id);
     if (!o || !user) return s;
     const inKitchen = canAccess(user,'cocina');
@@ -368,7 +543,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError }}>
+  return <Ctx.Provider value={{ db, user, login, logout, mfaGate, refreshMfa: fetchCloud, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
