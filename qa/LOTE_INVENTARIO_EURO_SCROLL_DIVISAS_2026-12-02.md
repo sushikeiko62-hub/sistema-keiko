@@ -34,3 +34,12 @@ Estado: **BORRADOR DE REVISIÓN, NO APTO PARA PRODUCCIÓN**. No ejecutar migraci
 
 ## Validación exigida
 Build/CI, permisos, pruebas de inventario por sucursales, conciliación de caja, EUR/VES y divisas, scroll con mouse y táctil, y recorrido completo de cobro/entrega/cancelación. Sin publicación automática de este borrador.
+
+
+### Alta y administración de usuarios desde la cuenta del dueño
+- En `/usuarios` permitir que el dueño autenticado cree cuentas reales de Supabase Auth desde el panel, con nombre, correo, rol, sucursal y permisos por pantalla. Prohibir el alta de otro dueño sin un procedimiento de seguridad independiente.
+- No utilizar `auth.admin` desde el navegador, ni incluir claves secretas/service_role en Vite. La operación debe pasar por un servicio administrativo protegido que valide JWT y rol de dueño en el servidor, con comprobación de permisos y registro de auditoría.
+- Crear Auth y perfil de forma consistente; definir compensación segura si falla cualquiera de las dos operaciones. No almacenar contraseñas en `profiles`, `keiko_app_state` o el frontend.
+- Usar contraseña inicial temporal con campo mostrar/ocultar y forzar cambio al primer ingreso, o invitación segura cuando el correo SMTP esté operativo.
+- Posibilitar activación/desactivación, reasignación de permisos/sucursal y restablecimiento administrativo sin revelar contraseña anterior; evitar elevar privilegios de forma involuntaria.
+- Verificar por pruebas: creación con rol de cajero, rechazo sin rol de dueño, correo duplicado, sesión del dueño conservada al crear otro usuario, RLS y operaciones que no debe ejecutar el empleado.
