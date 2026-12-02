@@ -13,7 +13,7 @@ DECLARE
 BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'Inicia sesión' USING ERRCODE='42501'; END IF;
  SELECT * INTO prof FROM public.profiles WHERE id=u AND active=true;
- IF NOT FOUND OR NOT (prof.role='owner' OR (prof.permissions ? 'divisas' AND prof.role IN ('manager','cashier')))
+ IF NOT FOUND OR NOT (prof.role='owner' OR (coalesce(prof.permissions,'[]'::jsonb) ? 'divisas' AND prof.role IN ('manager','cashier')))
  THEN RAISE EXCEPTION 'Sin autorización para divisas' USING ERRCODE='42501'; END IF;
  IF p_request_id IS NULL OR p_kind NOT IN ('buy','sell') OR
     p_usd IS NULL OR p_usd<=0 OR p_usd>1000000 OR
