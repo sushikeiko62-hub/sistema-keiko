@@ -91,7 +91,7 @@ export default function Configuraciones(){
  <p className="help">Deshabilitado cuando la nube está conectada para evitar pérdidas o restauraciones no autorizadas.</p>
  <button className="btn muted" disabled={cloudConfigured} onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
  {mensaje&&<p className="feedback">{mensaje}</p>}
- {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña de un dueño o administrador.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
+ {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña del dueño.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
    if(pendiente.tipo==='reiniciar'){[KEY,'sushi-keiko-prototype-v2','sushi-keiko-prototype-v1','koi-sushi-prototype-v1'].forEach(k=>localStorage.removeItem(k));window.location.reload();}
    else {localStorage.setItem(KEY,JSON.stringify(pendiente.datos));window.location.reload();}
  }}/>}</>;

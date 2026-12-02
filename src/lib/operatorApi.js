@@ -12,8 +12,8 @@ export async function executeOperation(action, data = {}, requestId = crypto.ran
   return result;
 }
 
-/** El administrador introduce su propia contraseña y autoriza en una sesión aislada.
- * La orden se ejecuta con el JWT de ese administrador, no con un permiso temporal de JS.
+/** El dueño introduce nuevamente su propia contraseña y autoriza en una sesión aislada.
+ * La orden se ejecuta con el JWT del dueño, no con un permiso temporal de JS.
  */
 export async function executeWithManager(email, password, action, data = {}) {
   if (!supabaseUrl || !supabasePublishableKey) throw Error('Nube no configurada');
@@ -25,7 +25,7 @@ export async function executeWithManager(email, password, action, data = {}) {
     if (error || !auth?.user) throw Error('Credenciales no válidas');
     const { data: profile, error: profileError } = await isolated.from('profiles')
       .select('role,active').eq('id', auth.user.id).maybeSingle();
-    if (profileError || !profile?.active || !['owner', 'manager'].includes(profile.role)) {
+    if (profileError || !profile?.active || profile.role !== 'owner') {
       throw Error('La cuenta no tiene autorización administrativa');
     }
     return await executeOperation(action, data, crypto.randomUUID(), isolated);

@@ -73,23 +73,20 @@ function Login() {
           finally { setSending(false); setPassword(''); }
         }}>
           <label>
-            {cloudConfigured ? 'Correo de Supabase' : 'Usuario de demostración'}
-            <input value={username} type={cloudConfigured ? "email" : "text"} onChange={e => setUsername(e.target.value)} autoComplete="username" required />
+            Correo de Supabase
+            <input value={username} type="email" onChange={e => setUsername(e.target.value)} autoComplete="username" required />
           </label>
           <label>
             Contraseña
             <input value={password} type="password" onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
           </label>
           {(error || cloudState.error) && <div className="error">{error || cloudState.error}</div>}
-          <button className="btn primary full" disabled={sending || cloudState.loading || (!cloudConfigured && !import.meta.env.DEV)}>
+          <button className="btn primary full" disabled={sending || cloudState.loading || !cloudConfigured}>
             {sending ? "Verificando…" : "Iniciar sesión"}
           </button>
         </form>
 
-        {!cloudConfigured && import.meta.env.DEV && <div className="demo-credentials">
-          <strong>Acceso de demostración solo para desarrollo</strong>
-          <span>dueno · admin · cajero · sucursal · cocina · demo123</span>
-        </div>}
+
         {!cloudConfigured && !import.meta.env.DEV && <p className="error">Falta configurar Supabase: no se habilita acceso de demostración en producción.</p>}
         {cloudConfigured && <p className="help">Inicio de sesión real con Supabase. Las operaciones de caja, ventas, cocina, inventario y delivery verifican permisos en Supabase.</p>}
       </div>

@@ -82,7 +82,7 @@ export async function confirmManagerPassword(email, password) {
     if (error || !data?.user) return false;
     const { data: manager, error: profileError } = await isolated.from('profiles')
       .select('role,active').eq('id', data.user.id).maybeSingle();
-    return !profileError && Boolean(manager?.active) && ['owner', 'manager'].includes(manager.role);
+    return !profileError && Boolean(manager?.active) && manager.role === 'owner';
   } finally {
     await isolated.auth.signOut().catch(() => {});
   }

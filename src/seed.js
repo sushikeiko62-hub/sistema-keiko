@@ -4,13 +4,9 @@
  */
 
 export const SEED = {
-  users: [
-    { id: 'u-owner', name: 'Propietario', username: 'dueno', password: 'demo123', role: 'owner', active: true },
-    { id: 'u-admin', name: 'Administrador de prueba', username: 'admin', password: 'demo123', role: 'admin', active: true },
-    { id: 'u-cashier', name: 'Cajero principal', username: 'cajero', password: 'demo123', role: 'cashier', active: true },
-    { id: 'u-branch', name: 'Encargado de sucursal', username: 'sucursal', password: 'demo123', role: 'branch', active: true },
-    { id: 'u-kitchen', name: 'Personal de cocina', username: 'cocina', password: 'demo123', role: 'kitchen', active: true }
-  ],
+  // En producción no hay cuentas ni contraseñas predeterminadas.
+  // Los usuarios se gestionan exclusivamente desde Supabase Auth.
+  users: [],
 
   settings: {
     businessName: 'SUSHI KEIKO',
