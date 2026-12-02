@@ -5,7 +5,9 @@ import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/ta
 import { Heading } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
 function SettingsPanel() {
-  const { db, update, syncBcvRate, bcvStatus, bcvError } = useApp();
+  const { db, user, update, syncBcvRate, bcvStatus, bcvError } = useApp();
+  const [manualEuro,setManualEuro]=useState('');
+  const [manualStatus,setManualStatus]=useState('');
   const [form, setForm] = useState(() => ({
     businessName: db.settings.businessName,
     whatsapp: db.settings.whatsapp
@@ -44,12 +46,12 @@ function SettingsPanel() {
 
       <div className="bcv-settings-card">
         <div className="panel-header">
-          <h3>Tasa oficial BCV · automática</h3>
+          <h3>Tasa euro BCV · automática</h3>
           <span className={'badge ' + (verificada && !desactualizada ? 'badge-approved' : 'badge-pending')}>
             {bcvStatus === 'consultando' ? 'Consultando' : bcvStatus === 'sin-conexion' ? 'Sin conexión' : desactualizada ? 'Revisar vigencia' : verificada ? 'Actualizada' : 'Pendiente'}
           </span>
         </div>
-        <div className="bcv-amount">{verificada ? moneyBs(db.settings.bsPerUsd) : 'Tasa no disponible'} <small>por 1 USD</small></div>
+        <div className="bcv-amount">{verificada ? moneyBs(db.settings.bsPerUsd) : 'Tasa no disponible'} <small>por 1 EUR</small></div>
         <p className="help">Fuente: {meta?.fuente || 'Sin sincronizar'}.</p>
         {meta?.fechaVigencia && <p className="help">Fecha de vigencia publicada: {meta.fechaVigencia}.</p>}
         {meta?.consultadoEn && <p className="help">Última consulta exitosa: {new Date(meta.consultadoEn).toLocaleString('es-VE')}.</p>}
@@ -63,7 +65,20 @@ function SettingsPanel() {
             Ver página del BCV <ExternalLink size={16} />
           </a>
         </div>
-        <p className="help">Consulta automática al iniciar, al volver a la pestaña y cada 30 minutos. Datos de proveedores externos que reproducen la tasa BCV; no es una conexión oficial directa.</p>
+        <p className="help">Consulta automática al iniciar, al volver a la pestaña y cada 30 minutos. Datos de proveedores externos que reproducen la tasa euro BCV; no es una conexión oficial directa.</p>
+        {meta?.manual && <p className="feedback">Tasa EUR/VES introducida manualmente por el dueño: comprueba su vigencia.</p>}
+        {user?.role==='owner' && bcvStatus==='sin-conexion' && <div className="section-foot">
+          <h3>Entrada manual de emergencia (solo dueño)</h3>
+          <p className="help">Disponible únicamente cuando falla la consulta automática. Registra fuente manual, moneda, fecha y usuario autorizador. No se presenta como cotización automática verificada.</p>
+          <label>Bolívares por 1 euro (EUR/VES)<input type="number" min="0.0001" step="0.0001" value={manualEuro} onChange={e=>setManualEuro(e.target.value)}/></label>
+          <button className="btn muted" disabled={!Number.isFinite(Number(manualEuro))||Number(manualEuro)<=0||Number(manualEuro)>1000000} onClick={async()=>{
+            const value=Number(manualEuro);
+            const saved=await update(state=>({...state,settings:{...state.settings,bsPerUsd:value,bcvRateMeta:{fuente:'Manual autorizada',moneda:'EUR',manual:true,autorizadoPor:user.id,fechaVigencia:new Date().toISOString().slice(0,10),consultadoEn:new Date().toISOString()}}}));
+            setManualStatus(saved?'Tasa manual guardada con auditoría de autor.':'No se pudo guardar la tasa manual.');
+            if(saved)setManualEuro('');
+          }}>Guardar tasa manual de emergencia</button>
+          {manualStatus&&<p className="feedback">{manualStatus}</p>}
+        </div>}
       </div>
     </section>
   );

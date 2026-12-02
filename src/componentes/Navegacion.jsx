@@ -25,6 +25,7 @@ import ReportsPage from '../paginas/Reportes';
 import BranchesPage from '../paginas/Sucursales';
 import RecipesPage from '../paginas/Recetas';
 import MiCuenta from '../paginas/MiCuenta';
+import Divisas from '../paginas/Divisas';
 import CampoClave from './CampoClave';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
@@ -36,11 +37,12 @@ const nav = [
   { id: 'mesas', label: 'Mesas y QR', icon: QrCode },
   { id: 'cocina', label: 'Cocina', icon: ChefHat },
   { id: 'delivery', label: 'Delivery', icon: Truck },
-  { id: 'sucursal', label: 'Sucursal', icon: Package },
+  { id: 'sucursal', label: 'Inventario', icon: Package },
   { id: 'recetas', label: 'Recetas', icon: ScrollText },
   { id: 'empleados', label: 'Personal y nómina', icon: ClipboardCheck },
   { id: 'consumos', label: 'Menú empleados', icon: UtensilsCrossed },
   { id: 'reportes', label: 'Reportes', icon: ChartColumn },
+  { id: 'divisas', label: 'Compra y venta de dólares', icon: Wallet },
   { id: 'sucursales', label: 'Sucursales', icon: Building2 },
   { id: 'usuarios', label: 'Usuarios', icon: Users },
   { id: 'configuraciones', label: 'Configuraciones', icon: Settings }
@@ -179,7 +181,7 @@ export default function Shell() {
 
           <div className="top-actions">
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
-              BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
+              Euro BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
             <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · ' + (user?.name || 'Usuario')) : 'Demostración local'}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
@@ -208,6 +210,7 @@ export default function Shell() {
             <Route path="/empleados" element={<StaffPage />} />
             <Route path="/consumos" element={<EmployeeMenu />} />
             <Route path="/reportes" element={<ReportsPage />} />
+            <Route path="/divisas" element={<Divisas />} />
             <Route path="/sucursales" element={<BranchesPage />} />
             <Route path="*" element={<Navigate to="/principal" replace />} />
           </Routes>

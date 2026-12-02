@@ -4,12 +4,12 @@ export const PANTALLAS = [
  ['menu','Menú de productos'], ['mesas','Mesas y QR'], ['cocina','Cocina'],
  ['delivery','Delivery'], ['sucursal','Inventario'], ['recetas','Recetas'],
  ['empleados','Personal y nómina'], ['consumos','Menú empleados'],
- ['reportes','Reportes'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
+ ['reportes','Reportes'], ['divisas','Compra y venta de dólares'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
  ['configuraciones','Configuraciones']
 ];
 export const PERMISOS_ROL = {
  owner: PANTALLAS.map(([id])=>id),
- admin: PANTALLAS.map(([id])=>id),
+ admin: PANTALLAS.filter(([id])=>id!=='divisas').map(([id])=>id),
  cashier: ['ventas','caja','mesas','delivery','consumos'],
  branch: ['sucursal','recetas'],
  kitchen: ['cocina']

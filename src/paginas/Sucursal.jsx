@@ -18,9 +18,9 @@ export default function Branch() {
     const [kind,setKind]=useState('entrada');
     const activeBranch=db.settings.activeBranchId||'central';
     const movements=db.stockMovements.filter(m=>(m.branchId||'central')===activeBranch);
-    // INVENTARIO: solo cantidades, entradas, salidas y movimientos.
+    // Inventario único: el movimiento conserva branchId para auditoría, pero el saldo es central.
     return <>
-      <Heading title="Inventario de sucursal" subtitle="Entradas, salidas, mermas, recetas y cierre físico de cantidades por sucursal."/>
+      <Heading title="Inventario central compartido" subtitle="Existencias únicas para ventas, delivery y sucursales; movimientos registrados con la sede de origen."/>
       <div className="stats-grid">
         <Stat label="Ingredientes" value={String(db.ingredients.length)} icon={Package}/>
         <Stat label="Bajo mínimo" value={String(db.ingredients.filter(i => stockOf(db,i.id,activeBranch) <= i.min).length)} icon={Activity}/>

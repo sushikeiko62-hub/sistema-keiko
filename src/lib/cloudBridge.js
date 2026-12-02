@@ -9,7 +9,7 @@ import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
 const FIELDS = [
   'settings', 'branches', 'tables', 'products', 'ingredients', 'orders',
   'sessions', 'stockMovements', 'branchStocks', 'authorizations', 'employees',
-  'employeePurchases', 'attendance', 'payroll', 'trips', 'extraTrips', 'inventoryClosings'
+  'employeePurchases', 'attendance', 'payroll', 'trips', 'extraTrips', 'inventoryClosings', 'fxTrades'
 ];
 
 export function cloudPayload(db) {
@@ -23,7 +23,7 @@ export function cloudPayload(db) {
 }
 
 export function withCloudProfiles(payload, rows = []) {
-  const profileUsers = rows.filter(p => p.active).map(p => ({
+  const profileUsers = rows.map(p => ({
     id: p.id,
     name: p.full_name || p.username || 'Usuario',
     username: p.username || '',
