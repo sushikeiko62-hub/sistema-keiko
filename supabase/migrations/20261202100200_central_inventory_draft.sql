@@ -512,5 +512,4 @@ BEGIN
    st:=v_result;
  END IF;
  RETURN jsonb_build_object('payload',st,'revision',(SELECT revision FROM public.keiko_app_state WHERE id='primary'));
-END $function$
-
+END $function$;
