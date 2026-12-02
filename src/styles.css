@@ -2069,3 +2069,16 @@ main {
 .password-success{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #2c7556;border-radius:10px;background:#153a2b;color:#a9f6ca;margin:12px 0;font-size:14px}
 .account-link{width:100%;margin-bottom:6px;min-height:44px}
 @media(max-width:600px){.password-visibility{width:48px;height:48px}.password-field input{padding-right:62px}}
+
+
+/* Ajuste de navegación: scroll independiente en escritorio y móvil. */
+.sidebar {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.sidebar nav { flex-shrink: 0; }
+.sidebar-bottom { margin-top: 0; flex-shrink: 0; }
+.workspace { min-width: 0; }
