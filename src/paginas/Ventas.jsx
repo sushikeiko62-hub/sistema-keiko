@@ -332,9 +332,9 @@ export default function Sales() {
             </div>
           )}
 
-          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password,mfaCode) => {
-            if (cloudConfigured) await cancelWithManager(email,password,mfaCode,cancelPending,'Anulación autorizada por el dueño');
-            else { if (!await authorize(email,password,mfaCode,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
+          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
+            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por el dueño');
+            else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
             setCancelPending(null);setMsg('Pedido anulado con autorización.');
           }} />}
           {msg && <p className="feedback">{msg}</p>}

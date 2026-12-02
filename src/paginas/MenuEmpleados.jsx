@@ -21,8 +21,8 @@ export default function MenuEmpleados(){
  <p className="help">La venta a crédito del empleado no se suma como efectivo de caja; se registra como cuenta por cobrar hasta el pago de nómina.</p></section></div>
  {msg&&<div className="feedback">{msg}</div>}
  <section className="panel"><h2>Consumos registrados</h2>{db.employeePurchases.map(p=><div className="list-line" key={p.id}><div><strong>{db.employees.find(e=>e.id===p.employeeId)?.name||'Empleado'}</strong><small>{new Date(p.at).toLocaleString('es-VE')} · {p.status==='pending'?'Pendiente de nómina':'Descontado'}</small></div><strong>{money(p.totalUsd)}</strong></div>)}</section>
- {pending&&<Autorizacion accion="consumo de empleado" detalle={'Autorizar '+money(total)+' para descuento posterior en nómina'} onCancel={()=>setPending(false)} onApprove={approve} onAuthorize={cloudConfigured ? async(email,password,mfaCode)=>{
-    try {await employeePurchaseWithManager(email,password,mfaCode,employeeId,items);setItems([]);setPending(false);setMsg('Consumo registrado para descuento posterior en nómina, con autorización verificada.');}
+ {pending&&<Autorizacion accion="consumo de empleado" detalle={'Autorizar '+money(total)+' para descuento posterior en nómina'} onCancel={()=>setPending(false)} onApprove={approve} onAuthorize={cloudConfigured ? async(email,password)=>{
+    try {await employeePurchaseWithManager(email,password,employeeId,items);setItems([]);setPending(false);setMsg('Consumo registrado para descuento posterior en nómina, con autorización verificada.');}
     catch(e){setMsg(e.message);throw e;}
   } : undefined}/>}</>;
 }

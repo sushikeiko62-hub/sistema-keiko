@@ -5,7 +5,6 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
-import { verifyIsolatedOwnerMfa } from './mfa';
 
 const FIELDS = [
   'settings', 'branches', 'tables', 'products', 'ingredients', 'orders',
@@ -72,7 +71,7 @@ export async function commitCloudState(revision, state) {
   return Number(data);
 }
 
-export async function confirmManagerPassword(email, password, mfaCode) {
+export async function confirmManagerPassword(email, password) {
   if (!supabase || !email || !password) return false;
   // Cliente efímero: verificar una segunda contraseña NUNCA reemplaza la sesión del cajero.
   const isolated = createClient(supabaseUrl, supabasePublishableKey, {
@@ -83,9 +82,7 @@ export async function confirmManagerPassword(email, password, mfaCode) {
     if (error || !data?.user) return false;
     const { data: manager, error: profileError } = await isolated.from('profiles')
       .select('role,active').eq('id', data.user.id).maybeSingle();
-    if (profileError || !manager?.active || manager.role !== 'owner') return false;
-    await verifyIsolatedOwnerMfa(isolated, mfaCode);
-    return true;
+    return !profileError && Boolean(manager?.active) && manager.role === 'owner';
   } finally {
     await isolated.auth.signOut().catch(() => {});
   }

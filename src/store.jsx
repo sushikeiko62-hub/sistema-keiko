@@ -10,7 +10,6 @@ import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
-import { inspectOwnerMfa } from './lib/mfa';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
 export const KEY = 'sushi-keiko-prototype-v3';
@@ -156,7 +155,6 @@ export const useApp = () => {
 export function AppProvider({ children }) {
   const [db, setDb] = useState(loadDb);
   const [cloudState, setCloudState] = useState({ loading: cloudConfigured, ready: false, error: '' });
-  const [mfaGate, setMfaGate] = useState({ required: false });
   const cloudReadyRef = useRef(false);
   const cloudDbRef = useRef(null);
   const cloudRevisionRef = useRef(0);
@@ -219,21 +217,8 @@ export function AppProvider({ children }) {
   }, [db]);
 
   const fetchCloud = async () => {
-    // MFA del propietario se comprueba ANTES de leer datos internos.
-    const gate = await inspectOwnerMfa();
-    if (gate.required) {
-      cloudReadyRef.current = false;
-      cloudOwnerRef.current = null;
-      cloudDbRef.current = null;
-      setUserId(null);
-      setMfaGate(gate);
-      setCloudState({ loading: false, ready: false, error: '' });
-      return true; // Login correcto; falta completar segundo factor en su pantalla.
-    }
-    setMfaGate({ required: false });
     const ctx = await fetchOwnerContext();
     if (!ctx) {
-      setMfaGate({ required: false });
       cloudReadyRef.current = false;
       cloudOwnerRef.current = null;
       setUserId(null);
@@ -262,7 +247,6 @@ export function AppProvider({ children }) {
     boot();
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
-        setMfaGate({ required: false });
         cloudReadyRef.current = false;
         cloudOwnerRef.current = null;
         setUserId(null);
@@ -338,13 +322,13 @@ export function AppProvider({ children }) {
       throw error;
     }
   };
-  const employeePurchaseWithManager = async (email, password, mfaCode, employeeId, items) => {
-    await executeWithManager(email,password,mfaCode,'employee_purchase',{employeeId,items:items.map(i=>({productId:i.productId,qty:i.qty})),branchId:db.settings.activeBranchId});
+  const employeePurchaseWithManager = async (email, password, employeeId, items) => {
+    await executeWithManager(email,password,'employee_purchase',{employeeId,items:items.map(i=>({productId:i.productId,qty:i.qty})),branchId:db.settings.activeBranchId});
     await fetchCloud();
     return true;
   };
-  const cancelWithManager = async (email, password, mfaCode, orderId, reason) => {
-    await executeWithManager(email, password, mfaCode, 'cancel_order', { orderId, reason, branchId: db.settings.activeBranchId });
+  const cancelWithManager = async (email, password, orderId, reason) => {
+    await executeWithManager(email, password, 'cancel_order', { orderId, reason, branchId: db.settings.activeBranchId });
     await fetchCloud();
     return true;
   };
@@ -371,7 +355,6 @@ export function AppProvider({ children }) {
   };
   const logout = async () => {
     setUserId(null);
-    setMfaGate({ required: false });
     if (cloudConfigured) {
       cloudReadyRef.current = false;
       cloudOwnerRef.current = null;
@@ -385,9 +368,9 @@ export function AppProvider({ children }) {
 
   const validateManager = (username, password) => cloudConfigured ? null : db.users.find(u =>
     u.active && ['owner','admin'].includes(u.role) && u.username === username.trim() && u.password === password) || null;
-  const authorize = async (username, password, mfaCode, action, details = {}) => {
+  const authorize = async (username, password, action, details = {}) => {
     const manager = cloudConfigured
-      ? (await confirmManagerPassword(username, password, mfaCode) ? cloudOwnerRef.current : null)
+      ? (await confirmManagerPassword(username, password) ? cloudOwnerRef.current : null)
       : validateManager(username, password);
     if (!manager) return false;
     return await update(s => {
@@ -543,7 +526,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, mfaGate, refreshMfa: fetchCloud, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
