@@ -3,6 +3,7 @@ import {useApp,uid,moneyBs,money} from '../store';
 import {Heading} from '../componentes/Comunes';
 import {hayTasaVerificada} from '../servicios/tasaBCV';
 import {calcularNomina} from '../lib/reglasV5';
+import NominaSemanal from '../componentes/NominaSemanal';
 export default function Personal(){
  const {db,update,user,cloudConfigured,operate}=useApp();
  const [period,setPeriod]=useState(''),[name,setName]=useState(''),[salary,setSalary]=useState(''),[msg,setMsg]=useState('');
@@ -39,8 +40,9 @@ export default function Personal(){
  <section className="panel"><h2>Empleados y registros</h2><label>Semana de nómina a liquidar<input value={period} onChange={e=>setPeriod(e.target.value)} placeholder="Ej. 2026-S49" maxLength="25"/></label>
  {db.employees.filter(e=>e.active&&e.branchId===branch).map(e=><div className="employee-row" key={e.id}><div><strong>{e.name}</strong><small>Salario {moneyBs(Number(e.salaryBs))} · Consumos pendientes: {money(pending(e).reduce((n,p)=>n+p.totalUsd,0))}</small></div><div className="row">
  <button className="btn muted" onClick={async ()=>{try{if(cloudConfigured){await operate('attendance_mark',{employeeId:e.id,branchId:branch});}else{await update(s=>{s.attendance.unshift({id:uid(),employeeId:e.id,at:new Date().toISOString(),type:'entrada',branchId:branch});return s;});}setMsg('Asistencia registrada.');}catch(err){setMsg(err.message);}}}>Marcar asistencia</button>
- <button className="btn primary" onClick={()=>{setSelected(e.id);setDays('');setAbsent('0');setReason('');}}>Revisar nómina</button></div></div>)}</section>
- {chosen&&<section className="panel narrow"><h2>Liquidar nómina · {chosen.name}</h2><p className="help">Confirma los días de la semana y solo las faltas no remuneradas. No se descuentan automáticamente permisos justificados.</p>
+ {user.role!=='owner'&&<button className="btn primary" onClick={()=>{setSelected(e.id);setDays('');setAbsent('0');setReason('');}}>Revisar nómina</button>}</div></div>)}</section>
+ {user.role==='owner'&&<NominaSemanal/>}
+ {user.role!=='owner'&&chosen&&<section className="panel narrow"><h2>Liquidar nómina · {chosen.name}</h2><p className="help">Confirma los días de la semana y solo las faltas no remuneradas. No se descuentan automáticamente permisos justificados.</p>
  <label>Días programados de la semana<input type="number" min="1" max="7" step="1" value={days} onChange={e=>setDays(e.target.value)}/></label>
  <label>Días faltados no remunerados<input type="number" min="0" max={Number(days)||0} step="1" value={absent} onChange={e=>setAbsent(e.target.value)} disabled={user.role!=='owner'}/></label>
  {Number(absent)>0&&<label>Motivo de las faltas<input maxLength="500" value={reason} onChange={e=>setReason(e.target.value)}/></label>}
