@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { ExternalLink, Settings } from 'lucide-react';
 import { roles } from '../roles';
-import { PANTALLAS, PERMISOS_ROL } from '../permisos';
+import { PERMISOS_CONFIGURABLES, PERMISOS_ROL } from '../permisos';
 import { moneyBs, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading } from '../componentes/Comunes';
@@ -94,7 +94,7 @@ export default function UsersPage() {
         <label>Sucursal<select value={employeeForm.branchId} onChange={e=>setEmployeeForm(f=>({...f,branchId:e.target.value}))}>
           {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
-        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+        <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={employeeForm.permissions.includes(id)} onChange={e=>setEmployeeForm(f=>({...f,permissions:e.target.checked?[...f.permissions,id]:f.permissions.filter(v=>v!==id)}))}/>{label}
         </label>)}</div>
         <button className="btn primary" disabled={employeeSaving||!employeeForm.email.includes('@')||employeeForm.fullName.trim().length<2||employeeForm.password.length<12} onClick={createEmployee}>{employeeSaving?'Creando...':'Crear usuario'}</button>
@@ -114,7 +114,7 @@ export default function UsersPage() {
           {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
         <p className="help">Estado de acceso: {chosen.active?'Activo':'Inactivo'}. Usa el botón Desactivar/Reactivar de la lista de cuentas.</p>
-        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+        <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={cloudEditing.permissions.includes(id)} onChange={e=>setCloudEditing(s=>({...s,permissions:e.target.checked?[...new Set([...s.permissions,id])]:s.permissions.filter(p=>p!==id)}))}/>{label}
         </label>)}</div>
         <div className="row"><button className="btn muted" onClick={()=>setCloudEditing(null)}>Cancelar</button><button className="btn primary" onClick={save}>Guardar permisos en Supabase</button></div>
@@ -209,7 +209,7 @@ export default function UsersPage() {
         {(() => {
           const chosen=db.users.find(u=>u.id===selectedUser);
           if(!chosen)return null;
-          return <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+          return <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
             <input type="checkbox" disabled={chosen.role==='owner'} checked={chosen.role==='owner' || (chosen.permissions || PERMISOS_ROL[chosen.role] || []).includes(id)} onChange={e=>update(s=>{
               const u=s.users.find(x=>x.id===chosen.id);
               const current=u.permissions || PERMISOS_ROL[u.role] || [];
