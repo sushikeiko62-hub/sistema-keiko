@@ -29,6 +29,7 @@ import Divisas from '../paginas/Divisas';
 import CampoClave from './CampoClave';
 import PanelTecnico from '../paginas/PanelTecnico';
 import Gastos from '../paginas/Gastos';
+import MisDelivery from '../paginas/MisDelivery';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -38,6 +39,7 @@ const nav = [
   { id: 'menu', label: 'Menú', icon: BookOpen },
   { id: 'mesas', label: 'Mesas y QR', icon: QrCode },
   { id: 'cocina', label: 'Cocina', icon: ChefHat },
+  { id: 'mis-delivery', label: 'Mis pedidos asignados', icon: Truck },
   { id: 'delivery', label: 'Delivery', icon: Truck },
   { id: 'sucursal', label: 'Inventario', icon: Package },
   { id: 'recetas', label: 'Recetas', icon: ScrollText },
@@ -205,6 +207,7 @@ export default function Shell() {
             <Route path="/menu" element={<MenuManager />} />
             <Route path="/mesas" element={<Tables />} />
             <Route path="/cocina" element={<Kitchen />} />
+            <Route path="/mis-delivery" element={<MisDelivery />} />
             <Route path="/delivery" element={<DeliveryAdmin />} />
             <Route path="/sucursal" element={<Branch />} />
             <Route path="/recetas" element={<RecipesPage />} />
