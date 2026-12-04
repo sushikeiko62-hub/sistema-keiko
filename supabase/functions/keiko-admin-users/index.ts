@@ -5,7 +5,7 @@ const allowedOrigin = Deno.env.get('KEIKO_ALLOWED_ORIGIN') || 'https://sistema-k
 const headers = {'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json'};
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers});
 const allowedRoles = new Set(['manager', 'cashier', 'branch', 'kitchen', 'delivery']);
-const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones','tecnico']);
+const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones','tecnico','sales_discount','sales_cancel','delivery_reassign','delivery_settle']);
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null,{headers,status:204});
   if (req.method !== 'POST') return reply({error:'Método no permitido'},405);
