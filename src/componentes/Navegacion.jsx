@@ -27,6 +27,7 @@ import RecipesPage from '../paginas/Recetas';
 import MiCuenta from '../paginas/MiCuenta';
 import Divisas from '../paginas/Divisas';
 import CampoClave from './CampoClave';
+import PanelTecnico from '../paginas/PanelTecnico';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -45,7 +46,8 @@ const nav = [
   { id: 'divisas', label: 'Compra y venta de dólares', icon: Wallet },
   { id: 'sucursales', label: 'Sucursales', icon: Building2 },
   { id: 'usuarios', label: 'Usuarios', icon: Users },
-  { id: 'configuraciones', label: 'Configuraciones', icon: Settings }
+  { id: 'configuraciones', label: 'Configuraciones', icon: Settings },
+  { id: 'tecnico', label: 'Panel técnico privado', icon: KeyRound }
 ];
 
 function Login() {
@@ -206,6 +208,7 @@ export default function Shell() {
             <Route path="/recetas" element={<RecipesPage />} />
             <Route path="/usuarios" element={<UsersPage />} />
             <Route path="/configuraciones" element={<SettingsPage />} />
+            <Route path="/tecnico" element={<PanelTecnico />} />
             <Route path="/mi-cuenta" element={<MiCuenta />} />
             <Route path="/empleados" element={<StaffPage />} />
             <Route path="/consumos" element={<EmployeeMenu />} />
