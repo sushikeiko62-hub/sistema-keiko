@@ -18,6 +18,8 @@ export function permisoUsuario(user,pagina){
  if(pagina==='estado-pedidos')return true;
  if(!user || !user.active)return false;
  // El acceso técnico no se deriva de ser dueño o administrador.
+ if(user.role==='delivery')return pagina==='mis-delivery';
+ if(pagina==='mis-delivery')return false;
  if(pagina==='gastos')return user.role==='owner';
  if(pagina==='tecnico')return user.role==='admin'&&(user.permissions||[]).includes('tecnico');
  if(user.role==='owner')return true;
