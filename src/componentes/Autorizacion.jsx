@@ -19,7 +19,7 @@ export default function Autorizacion({ accion, detalle, onApprove, onCancel, onA
       <label>Correo del autorizador<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/></label>
       <label>Contraseña<CampoClave autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
       {error&&<p className="error">{error}</p>}
-      <div className="row"><button type="button" className="btn muted" disabled={busy} onClick={onCancel}>Cancelar</button><button className="btn primary" disabled={busy}>{busy?'Verificando…':'Autorizar operación'</button></div>
+      <div className="row"><button type="button" className="btn muted" disabled={busy} onClick={onCancel}>Cancelar</button><button className="btn primary" disabled={busy}>{busy?'Verificando…':'Autorizar operación'}</button></div>
     </form>
   </section>
  </div>;
