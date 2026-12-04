@@ -157,6 +157,20 @@ export default function Sales() {
     }
   };
 
+  const hasSpecial=p=>user?.active&&(user.role==='owner'||(user.permissions||[]).includes(p));
+  const requestDiscount=async()=>{
+    if(!current||!cloudConfigured)return;
+    const data={id:current.id,version:current.version||0,percent:Number(discount)};
+    if(!hasSpecial('sales_discount')){setDiscountPending(data);return;}
+    if(!window.confirm('Aplicar '+data.percent+'% de descuento?'))return;
+    try{await operate('set_discount_v5',{orderId:data.id,version:data.version,percent:data.percent,branchId});setMsg('Descuento autorizado.');}catch(e){setMsg(e.message);}
+  };
+  const requestCancel=async()=>{
+    if(!current)return;
+    if(!cloudConfigured||!hasSpecial('sales_cancel')){setCancelPending(current.id);return;}
+    if(!window.confirm('Anular este pedido pendiente?'))return;
+    try{await operate('cancel_order',{orderId:current.id,reason:'Anulación autorizada por usuario delegado',branchId});setMsg('Pedido anulado con autorización.');}catch(e){setMsg(e.message);}
+  };
   const pay = async () => {
     if (!current) return;
     const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
@@ -304,7 +318,7 @@ export default function Sales() {
                     {outdatedRate && <span className="rate-warning"> · Advertencia: revisar vigencia</span>}
                   </div>
 
-                  <div className="notice compact"><label>Descuento autorizado (%)<input type="number" min="0" max="100" step="1" value={discount} onChange={e=>setDiscount(e.target.value)}/></label><button className="btn muted" disabled={!cloudConfigured||discount===''||!Number.isInteger(Number(discount))||Number(discount)<0||Number(discount)>100} onClick={()=>setDiscountPending({id:current.id,version:current.version||0,percent:Number(discount)})}>Solicitar autorización</button><p>Subtotal: {money(orderSubtotal(current))} · Descuento vigente: {Number(current.discountPercent||0)}% · Total: {money(totalCurrent)}</p></div>
+                  <div className="notice compact"><label>Descuento autorizado (%)<input type="number" min="0" max="100" step="1" value={discount} onChange={e=>setDiscount(e.target.value)}/></label><button className="btn muted" disabled={!cloudConfigured||discount===''||!Number.isInteger(Number(discount))||Number(discount)<0||Number(discount)>100} onClick={requestDiscount}>{hasSpecial('sales_discount')?'Aplicar descuento':'Solicitar autorización'}</button><p>Subtotal: {money(orderSubtotal(current))} · Descuento vigente: {Number(current.discountPercent||0)}% · Total: {money(totalCurrent)}</p></div>
                   {current.origin==='delivery'&&<div className="notice compact"><h3>Ruta del delivery</h3><label>Recorrido<select value={route} onChange={e=>setRoute(e.target.value)}><option value="normal">Habitual · gratis</option><option value="extended">Largo · recargo acordado</option></select></label>{route==='extended'&&<><label>Recargo al cliente USD<input type="number" min="0" step="0.01" value={routeFee} onChange={e=>setRouteFee(e.target.value)}/></label><label>Motivo<input value={routeReason} onChange={e=>setRouteReason(e.target.value)}/></label></>}<button className="btn muted" disabled={busyDelivery||!cloudConfigured} onClick={async()=>{setBusyDelivery(true);try{await operate('delivery_quote_v5',{orderId:current.id,branchId,route,feeCents:route==='normal'?0:Math.round(Number(routeFee)*100),reason:routeReason});setMsg('Ruta registrada.');}catch(e){setMsg(e.message);}finally{setBusyDelivery(false);}}}>Confirmar ruta antes de cobrar</button><p>Recargo vigente: {money(Number(current.customerFeeCents||0)/100)}</p>{payments.some(p=>p.method==='Efectivo USD')&&<label><input type="checkbox" checked={collectUsd} onChange={e=>setCollectUsd(e.target.checked)}/> Repartidor cobrará los dólares físicos al entregar</label>}</div>}
                   <div className="payment-builder">
                     <div className="panel-header lower">
@@ -372,7 +386,7 @@ export default function Sales() {
                   </button>
                   <div className="row">
                     <button className="btn muted" onClick={() => setEdit(v => !v)}>Editar</button>
-                    <button className="btn danger-outline" onClick={() => setCancelPending(current.id)}>Cancelar</button>
+                    <button className="btn danger-outline" onClick={requestCancel}>Cancelar</button>
                   </div>
 
                   {edit && (
