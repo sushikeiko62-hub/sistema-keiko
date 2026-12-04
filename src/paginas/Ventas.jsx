@@ -78,9 +78,12 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
 }
 
 export default function Sales() {
-  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
+  const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
+  const [route,setRoute]=useState('normal'),[routeFee,setRouteFee]=useState('0'),[routeReason,setRouteReason]=useState(''),[collectUsd,setCollectUsd]=useState(true);
+  const [receiptAmounts,setReceiptAmounts]=useState({}),[busyDelivery,setBusyDelivery]=useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [msg, setMsg] = useState('');
@@ -135,7 +138,7 @@ export default function Sales() {
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
     setMsg('');
-    setEdit(false);setDiscount('0');setDiscountPending(null);
+    setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
@@ -143,7 +146,8 @@ export default function Sales() {
   const orderSubmit = async () => {
     if (!items.length) return;
     try {
-      const o = await submitOrder(items, 'local', tableId || undefined);
+      if(origin==='delivery'&&(!customer.trim()||!address.trim()||!phone.trim()))throw Error('Completa cliente, dirección y teléfono.');
+      const o = await submitOrder(items, origin, origin==='local'?tableId||undefined:undefined,customer.trim(),address.trim(),phone.trim());
       setItems([]);
       setSelected(o.id);
       setTableId('');
@@ -160,7 +164,7 @@ export default function Sales() {
       setMsg(built.error);
       return;
     }
-    const err = await payOrder(current.id, built.payments);
+    const err = await payOrder(current.id, built.payments,{collectUsdOnDelivery:current.origin==='delivery'&&collectUsd&&built.payments.some(p=>p.method==='Efectivo USD')});
     setMsg(err || 'Pago aprobado: pedido enviado a cocina.');
     if (!err) setEdit(false);
   };
@@ -219,6 +223,7 @@ export default function Sales() {
         </section>
       )}
 
+      {cloudConfigured&&db.orders.some(o=>o.branchId===branchId&&o.deliveryStatus==='delivered'&&Number(o.cashUsdCents||0)>Number(o.receivedCents||0))&&<section className="panel"><h2>Divisas pendientes de repartidores</h2>{db.orders.filter(o=>o.branchId===branchId&&o.deliveryStatus==='delivered'&&Number(o.cashUsdCents||0)>Number(o.receivedCents||0)).map(o=>{const due=(Number(o.cashUsdCents)-Number(o.receivedCents||0))/100;return <div className="list-line" key={o.id}><div><strong>Pedido #{o.id.slice(-6)} · {o.customer}</strong><small>Pendiente {money(due)}</small><label>Monto recibido USD<input type="number" min="0.01" max={due} step="0.01" value={receiptAmounts[o.id]??due} onChange={e=>setReceiptAmounts(s=>({...s,[o.id]:e.target.value}))}/></label></div><button className="btn primary" disabled={busyDelivery||!activeSession||activeSession.openedBy!==user.id} onClick={async()=>{if(!window.confirm('¿Recibiste físicamente los dólares?'))return;setBusyDelivery(true);try{await operate('delivery_receive_v5',{orderId:o.id,branchId,amountCents:Math.round(Number(receiptAmounts[o.id]??due)*100)});setMsg('Divisas recibidas en caja.');setReceiptAmounts(s=>({...s,[o.id]:undefined}));}catch(e){setMsg(e.message);}finally{setBusyDelivery(false);}}}>Confirmar recepción</button></div>;})}</section>}
       <div className="pos-layout">
         <section>
           <div className="toolbar">
@@ -244,6 +249,8 @@ export default function Sales() {
             <h2>Nuevo pedido</h2>
             <ShoppingBag size={20} />
           </div>
+          <label>Origen<select value={origin} onChange={e=>setOrigin(e.target.value)}><option value="local">Local / mesa</option><option value="delivery">Delivery</option></select></label>
+          {origin==='delivery'&&<><label>Cliente<input value={customer} onChange={e=>setCustomer(e.target.value)}/></label><label>Dirección<input value={address} onChange={e=>setAddress(e.target.value)}/></label><label>Teléfono con código de país<input value={phone} onChange={e=>setPhone(e.target.value)}/></label></>}
           <label>
             Mesa (opcional)
             <select value={tableId} onChange={e => setTableId(e.target.value)}>
@@ -298,6 +305,7 @@ export default function Sales() {
                   </div>
 
                   <div className="notice compact"><label>Descuento autorizado (%)<input type="number" min="0" max="100" step="1" value={discount} onChange={e=>setDiscount(e.target.value)}/></label><button className="btn muted" disabled={!cloudConfigured||discount===''||!Number.isInteger(Number(discount))||Number(discount)<0||Number(discount)>100} onClick={()=>setDiscountPending({id:current.id,version:current.version||0,percent:Number(discount)})}>Solicitar autorización</button><p>Subtotal: {money(orderSubtotal(current))} · Descuento vigente: {Number(current.discountPercent||0)}% · Total: {money(totalCurrent)}</p></div>
+                  {current.origin==='delivery'&&<div className="notice compact"><h3>Ruta del delivery</h3><label>Recorrido<select value={route} onChange={e=>setRoute(e.target.value)}><option value="normal">Habitual · gratis</option><option value="extended">Largo · recargo acordado</option></select></label>{route==='extended'&&<><label>Recargo al cliente USD<input type="number" min="0" step="0.01" value={routeFee} onChange={e=>setRouteFee(e.target.value)}/></label><label>Motivo<input value={routeReason} onChange={e=>setRouteReason(e.target.value)}/></label></>}<button className="btn muted" disabled={busyDelivery||!cloudConfigured} onClick={async()=>{setBusyDelivery(true);try{await operate('delivery_quote_v5',{orderId:current.id,branchId,route,feeCents:route==='normal'?0:Math.round(Number(routeFee)*100),reason:routeReason});setMsg('Ruta registrada.');}catch(e){setMsg(e.message);}finally{setBusyDelivery(false);}}}>Confirmar ruta antes de cobrar</button><p>Recargo vigente: {money(Number(current.customerFeeCents||0)/100)}</p>{payments.some(p=>p.method==='Efectivo USD')&&<label><input type="checkbox" checked={collectUsd} onChange={e=>setCollectUsd(e.target.checked)}/> Repartidor cobrará los dólares físicos al entregar</label>}</div>}
                   <div className="payment-builder">
                     <div className="panel-header lower">
                       <h2>Pago del cliente</h2>
