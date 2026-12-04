@@ -58,7 +58,7 @@ export const canAccess = (user, page) => permisoUsuario(user, page);
 
 // OPCIONES DE COBRO disponibles en la caja.
 export function paymentOptions() {
-  return ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs', 'Efectivo USD', 'Zelle'];
+  return ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs', 'Efectivo USD', 'Zelle', 'Zinli'];
 }
 
 // RESUMEN DE PAGO: devuelve un texto legible para mostrar pagos mixtos.
