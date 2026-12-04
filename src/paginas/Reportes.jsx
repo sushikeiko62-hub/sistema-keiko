@@ -2,7 +2,7 @@ import {useMemo} from 'react';
 import {useApp,orderTotal,money,moneyBs} from '../store';
 import {Heading} from '../componentes/Comunes';
 import logoKeiko from '../assets/keiko-logo.png';
-const METODOS=['Pago móvil','Punto de venta','Transferencia','Efectivo Bs','Efectivo USD','Zelle'];
+const METODOS=['Pago móvil','Punto de venta','Transferencia','Efectivo Bs','Efectivo USD','Zelle','Zinli'];
 export default function Reportes(){
  const {db,user}=useApp();
  const fx=user?.role==='owner'?(db.fxTrades||[]):[];
