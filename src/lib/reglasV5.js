@@ -68,3 +68,24 @@ export function descontarAdelanto(advance,amount,payroll,actor){
  requireThat(cents(amount)<=advance.balance&&amount<=payroll.net,'Descuento excede saldo');
  return {advance:{...advance,balance:advance.balance-amount},payroll:{...payroll,net:payroll.net-amount},deduction:{advanceId:advance.id,payrollId:payroll.id,amount,by:actor.id}};
 }
+
+/** Nómina por periodo: salario y consumos en céntimos Bs.
+ * Días programados y ausencias no remuneradas se confirman manualmente.
+ * No se deducen permisos remunerados ni ausencias justificadas automáticamente.
+ */
+export function calcularNomina({salario,consumos=0,adelantos=0,diasProgramados,diasFaltados=0}){
+ cents(salario,true);cents(consumos,true);cents(adelantos,true);
+ requireThat(Number.isInteger(diasProgramados)&&diasProgramados>0&&diasProgramados<=366,'Días programados inválidos');
+ requireThat(Number.isInteger(diasFaltados)&&diasFaltados>=0&&diasFaltados<=diasProgramados,'Días faltados inválidos');
+ const d=BigInt(diasProgramados);
+ const ausencia=Number((BigInt(salario)*BigInt(diasFaltados)+d/2n)/d);
+ const descuento=add(add(consumos,adelantos),ausencia);
+ requireThat(descuento<=salario,'Descuentos superiores al salario');
+ return {salario,consumos,adelantos,diasProgramados,diasFaltados,ausencia,descuento,neto:salario-descuento};
+}
+export function cambiarAccesoUsuario(actor,target,active){
+ requireThat(actor?.active&&actor.role==='owner','Solo el dueño administra accesos');
+ requireThat(target?.id&&target.id!==actor.id&&target.role!=='owner','No se puede desactivar al dueño');
+ requireThat(typeof active==='boolean','Estado inválido');
+ return {...target,active};
+}
