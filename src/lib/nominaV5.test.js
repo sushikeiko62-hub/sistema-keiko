@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {guardarRemuneracion,guardarAdelanto,vistaNominaSemanal,liquidarNominaSemanal} from './nominaV5.js';
+const owner={id:'o',active:true,role:'owner'};
+const base={employees:[{id:'e',branchId:'central',active:true,salaryBs:700}],employeePurchases:[],payroll:[],orders:[],settings:{},sessions:[{id:'s',branchId:'central',openedAt:'2026-12-01',openingBs:2000,movements:[]}]};
+const setup=()=>guardarRemuneracion(base,'e',{mode:'salary',currency:'VES',periodDays:7,scheduledDays:7,salaryCents:70000},owner);
+const advance={id:'a',employeeId:'e',branchId:'central',amount:10000,currency:'VES',method:'Efectivo Bs',at:'2026-12-04',reason:'Adelanto solicitado'};
+const pay={id:'p',employeeId:'e',period:'2026-S49',absentDays:1,advanceCents:5000,reason:'Falta no remunerada',method:'Efectivo Bs',expectedNet:55000,at:'2026-12-04'};
+test('guarda salario semanal y días programados',()=>{const s=setup();assert.equal(s.employees[0].payScheduledDays,7);assert.equal(s.employees[0].salaryBs,700);});
+test('adelanto sale de caja al entregar dinero',()=>{const s=guardarAdelanto(setup(),advance,owner);assert.equal(s.employeeAdvances[0].balance,10000);assert.equal(s.sessions[0].movements[0].amount,100);assert.throws(()=>guardarAdelanto(s,advance,owner));});
+test('liquidación descuenta adelanto parcial y falta, sin duplicar egreso',()=>{const s=guardarAdelanto(setup(),advance,owner),t=liquidarNominaSemanal(s,pay,owner);assert.equal(t.payroll[0].netBs,550);assert.equal(t.employeeAdvances[0].balance,5000);assert.deepEqual(t.sessions[0].movements.map(m=>m.amount),[100,550]);assert.throws(()=>liquidarNominaSemanal(t,{...pay,id:'p2'},owner));});
+test('rechaza cambio de neto, exceso de adelantos y periodo no semanal',()=>{const s=guardarAdelanto(setup(),advance,owner);assert.throws(()=>liquidarNominaSemanal(s,{...pay,expectedNet:1},owner));assert.throws(()=>liquidarNominaSemanal(s,{...pay,period:'diciembre'},owner));assert.throws(()=>vistaNominaSemanal(s,'e',{advanceCents:10001}));});
+test('no permite salario fijo para reparto ni operación de cajero',()=>{const s=guardarRemuneracion(base,'e',{mode:'delivery'},owner);assert.throws(()=>vistaNominaSemanal(s,'e'));assert.throws(()=>guardarAdelanto(setup(),advance,{...owner,role:'cashier'}));});
