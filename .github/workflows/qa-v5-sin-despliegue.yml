@@ -50,4 +50,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f qa/sql/fixture_v5.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/zinli_v5_staging.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/nomina_v5_staging.sql
+          psql -v ON_ERROR_STOP=1 -f qa/sql/snapshot_delivery_v5_staging.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/test_v5.sql
