@@ -32,7 +32,7 @@ export const moneyBs = (n) => `${Number(n || 0).toFixed(2)} Bs`;
 
 // TOTAL DEL PEDIDO: suma precio por cantidad de cada producto.
 export const orderSubtotal = (o) => Math.round(o.items.reduce((s, i) => s + i.price * i.qty, 0)*100)/100;
-export const orderTotal = (o) => {const sub=Math.round(orderSubtotal(o)*100),p=Number(o.discountPercent||0);return (sub-(Number.isInteger(p)&&p>=0&&p<=100?Math.round(sub*p/100):0))/100;};
+export const orderTotal = (o) => {const sub=Math.round(orderSubtotal(o)*100),p=Number(o.discountPercent||0);return (sub-(Number.isInteger(p)&&p>=0&&p<=100?Math.round(sub*p/100):0)+Number(o.customerFeeCents||0))/100;};
 
 // MÉTODOS EN BOLÍVARES: estos se convierten usando la tasa BCV configurada.
 export const isBsMethod = (method) => ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs'].includes(method);
@@ -421,7 +421,7 @@ export function AppProvider({ children }) {
   const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
 
   // CREAR PEDIDO: lo registra como pendiente de pago.
-  const submitOrder = async (items, origin, tableId, customer, address) => {
+  const submitOrder = async (items, origin, tableId, customer, address, phone) => {
     if (!items.length) throw Error('El carrito está vacío');
     const order = {
       id: uid(),
@@ -430,12 +430,13 @@ export function AppProvider({ children }) {
       tableId,
       customer,
       address,
+      phone,
       status: 'pending',
       createdAt: new Date().toISOString(),
       version: 1,
       branchId: db.settings.activeBranchId || 'central'
     };
-    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, branchId: db.settings.activeBranchId });
+    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, phone, branchId: db.settings.activeBranchId });
     const ok = await update(s => ({ ...s, orders: [order, ...s.orders] }));
     if (!ok) throw Error('El pedido no pudo guardarse en la nube.');
     return order;
@@ -466,7 +467,7 @@ export function AppProvider({ children }) {
   });
 
   // CONFIRMAR PAGO: registra el cobro mixto, aplica vuelto y descuenta ingredientes según receta.
-  const payOrder = async (id, payments) => {
+  const payOrder = async (id, payments, options={}) => {
     const order = db.orders.find(o => o.id === id);
     if (!order || order.status !== 'pending') return 'El pedido ya no está pendiente.';
     if(order.branchId !== (db.settings.activeBranchId||'central'))return 'La comanda pertenece a otra sucursal.';
@@ -506,7 +507,7 @@ export function AppProvider({ children }) {
 
     if (cloudConfigured) {
       try {
-        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), branchId: db.settings.activeBranchId });
+        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
         return null;
       } catch (error) { return error.message; }
     }
