@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {ArrowRight, Truck} from 'lucide-react';
 import {useApp,uid,moneyBs} from '../store';
 import {Heading} from '../componentes/Comunes';
+import DeliveryV5 from './DeliveryV5';
 export default function DeliveryAdmin(){
  const {db,user,update,cloudConfigured,operate}=useApp();
  const branchId=db.settings.activeBranchId||'central';
@@ -13,14 +14,14 @@ export default function DeliveryAdmin(){
  const [notice,setNotice]=useState('');
  const drivers=db.employees.filter(e=>e.active&&e.branchId===branchId);
  const occupied=new Set(db.trips.flatMap(t=>t.orderIds||[]));
- const deliveries=db.orders.filter(o=>o.branchId===branchId&&o.origin==='delivery'&&o.status==='ready'&&!occupied.has(o.id));
+ const deliveries=[]; // Nuevos pedidos se asignan exclusivamente por Delivery V5.
  const assign=async ()=>{
   if(!driverId||!selected.length)return;
   if(cloudConfigured){ try{await operate('assign_trip',{driverId,orderIds:selected,branchId});setSelected([]);setNotice('Viaje asignado en la nube.');}catch(e){setNotice(e.message);}return;}
   update(s=>{s.trips.unshift({id:uid(),branchId,driverId,orderIds:selected,createdAt:new Date().toISOString(),assignedBy:user.id,status:'assigned'});return s;});
   setSelected([]);setNotice('Viaje asignado y registrado.');
  };
- return <><Heading title="Delivery y repartidores" subtitle="Asignación manual de varios pedidos por viaje y registro de carreras adicionales."/>
+ return <><DeliveryV5/><Heading title="Historial de viajes anteriores" subtitle="Asignación manual de varios pedidos por viaje y registro de carreras adicionales."/>
  <div className="two-cols"><section className="panel"><Truck size={30} className="accent"/><h2>Enlace para clientes</h2><p className="muted-text">Carta pública para pedidos a domicilio mediante WhatsApp.</p>
  <a href="/delivery/pedir" target="_blank" rel="noreferrer" className="btn primary">Ver menú de delivery <ArrowRight size={16}/></a>
  <p className="help">WhatsApp: {db.settings.whatsapp||'Pendiente de definir en Configuraciones'}</p>
