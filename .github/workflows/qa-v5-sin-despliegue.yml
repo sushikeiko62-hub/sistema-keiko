@@ -18,6 +18,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Pruebas automatizadas
         run: npm test
+      - name: Pruebas locales de respaldo (sin correo ni secretos)
+        run: python3 -m unittest discover -s qa/backup -p 'test_*.py'
       - name: Compilar Vite (no publicar)
         run: npm run build
 
