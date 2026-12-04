@@ -2082,3 +2082,56 @@ main {
 .sidebar nav { flex-shrink: 0; }
 .sidebar-bottom { margin-top: 0; flex-shrink: 0; }
 .workspace { min-width: 0; }
+
+
+/* POS V5 (revisión visual en rama; sin cambios de producción). */
+.pos-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr);gap:26px;align-items:start}
+.pos-layout>section{min-width:0}
+.pos-layout .checkout{padding:26px;border-radius:20px;border-color:#38323a;background:#1b1a20;box-shadow:0 12px 36px #0002}
+.pos-layout .checkout>.panel-header:first-child{padding-bottom:16px;border-bottom:1px solid #343039;margin-bottom:22px}
+.pos-layout .checkout .panel-header.lower{margin-top:30px;padding-top:22px;border-top:1px solid #343039}
+.pos-layout .checkout .cart-total{margin:22px 0;padding:18px 0;border-top:1px solid #40343a}
+.pos-layout .checkout .orders-scroll{max-height:230px;overflow:auto}
+.pos-layout .checkout .order-editor{border-top:1px solid #40343a;margin-top:24px;padding-top:24px}
+.pos-layout .checkout .payment-builder{margin:22px 0}
+.pos-layout .checkout .payment-line-card{padding:17px;margin:12px 0;border-radius:14px;background:#222128}
+.pos-layout .checkout .payment-summary-box{padding:20px;border-radius:14px;background:#241e25;margin:20px 0}
+.pos-layout .checkout .btn.full{min-height:48px}
+.pos-layout .toolbar{margin-bottom:22px}
+.pos-layout .product-grid{gap:16px}
+@media(max-width:1180px){.pos-layout{grid-template-columns:minmax(0,1fr) minmax(310px,.85fr);gap:18px}}
+@media(max-width:850px){.pos-layout{grid-template-columns:minmax(0,1fr)}.pos-layout .checkout{padding:20px}.pos-layout .checkout .orders-scroll{max-height:260px}}
+
+
+/* V5 · avisos de comandas QR recibidas desde las mesas */
+.mesa-alert-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 23px;
+  border: 1px solid #45353b;
+  border-left: 4px solid #df3446;
+  border-radius: 15px;
+  padding: 15px 18px;
+  background: #201b20;
+}
+.mesa-alert-heading {display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: #fff; font-size: 14px}
+.mesa-alert-heading svg {color: #f05c67}
+.mesa-alert-orders {width: 100%; display: flex; flex-wrap: wrap; gap: 10px; max-height: 210px; overflow-y: auto}
+.mesa-alert-order {
+  display: grid; gap: 5px; flex: 1 1 210px; max-width: 345px;
+  text-align: left; color: #fff; border: 1px solid #42383d;
+  border-radius: 12px; padding: 13px 15px; background: #29232a;
+}
+.mesa-alert-order.new {border-color: #ed6471; background: #35232a; box-shadow: inset 3px 0 #e13b4b}
+.mesa-alert-order small {display: block; color: #c0b7bd}
+.mesa-alert-order span {color: #f4919b; font-weight: 800; font-size: 12px}
+.mesa-alert-order:hover {filter: brightness(1.13)}
+.mesa-alert-bar .help {width: 100%; margin: 0}
+@media(max-width: 600px) {
+  .mesa-alert-bar {padding: 14px}
+  .mesa-alert-bar>.btn {width: 100%}
+  .mesa-alert-order {max-width: none}
+}

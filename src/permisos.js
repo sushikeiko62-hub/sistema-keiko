@@ -5,11 +5,16 @@ export const PANTALLAS = [
  ['delivery','Delivery'], ['sucursal','Inventario'], ['recetas','Recetas'],
  ['empleados','Personal y nómina'], ['consumos','Menú empleados'],
  ['reportes','Reportes'], ['divisas','Compra y venta de dólares'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
- ['configuraciones','Configuraciones']
+ ['gastos','Gastos y proveedores'], ['configuraciones','Configuraciones'], ['tecnico','Panel técnico privado']
 ];
+export const PERMISOS_ESPECIALES = [
+ ['sales_discount','Autorizar descuentos de venta'],['sales_cancel','Autorizar anulaciones'],
+ ['delivery_reassign','Reasignar pedidos'],['delivery_settle','Liquidar carreras']
+];
+export const PERMISOS_CONFIGURABLES=[...PANTALLAS,...PERMISOS_ESPECIALES];
 export const PERMISOS_ROL = {
  owner: PANTALLAS.map(([id])=>id),
- admin: PANTALLAS.filter(([id])=>id!=='divisas').map(([id])=>id),
+ admin: PANTALLAS.filter(([id])=>!['divisas','tecnico','gastos'].includes(id)).map(([id])=>id),
  cashier: ['ventas','caja','mesas','delivery','consumos'],
  branch: ['sucursal','recetas'],
  kitchen: ['cocina']
@@ -17,6 +22,11 @@ export const PERMISOS_ROL = {
 export function permisoUsuario(user,pagina){
  if(pagina==='estado-pedidos')return true;
  if(!user || !user.active)return false;
+ // El acceso técnico no se deriva de ser dueño o administrador.
+ if(user.role==='delivery')return pagina==='mis-delivery';
+ if(pagina==='mis-delivery')return false;
+ if(pagina==='gastos')return user.role==='owner';
+ if(pagina==='tecnico')return user.role==='admin'&&(user.permissions||[]).includes('tecnico');
  if(user.role==='owner')return true;
  return (user.permissions ?? PERMISOS_ROL[user.role] ?? []).includes(pagina);
 }

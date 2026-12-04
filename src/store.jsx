@@ -31,7 +31,8 @@ export const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 export const moneyBs = (n) => `${Number(n || 0).toFixed(2)} Bs`;
 
 // TOTAL DEL PEDIDO: suma precio por cantidad de cada producto.
-export const orderTotal = (o) => o.items.reduce((s, i) => s + i.price * i.qty, 0);
+export const orderSubtotal = (o) => Math.round(o.items.reduce((s, i) => s + i.price * i.qty, 0)*100)/100;
+export const orderTotal = (o) => {const sub=Math.round(orderSubtotal(o)*100),p=Number(o.discountPercent||0);return (sub-(Number.isInteger(p)&&p>=0&&p<=100?Math.round(sub*p/100):0)+Number(o.customerFeeCents||0))/100;};
 
 // MÉTODOS EN BOLÍVARES: estos se convierten usando la tasa BCV configurada.
 export const isBsMethod = (method) => ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs'].includes(method);
@@ -58,7 +59,7 @@ export const canAccess = (user, page) => permisoUsuario(user, page);
 
 // OPCIONES DE COBRO disponibles en la caja.
 export function paymentOptions() {
-  return ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs', 'Efectivo USD', 'Zelle'];
+  return ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs', 'Efectivo USD', 'Zelle', 'Zinli'];
 }
 
 // RESUMEN DE PAGO: devuelve un texto legible para mostrar pagos mixtos.
@@ -263,9 +264,31 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (!cloudConfigured || !cloudState.ready) return;
     let active = true;
+    let polling = false;
     const poll = async () => {
-      if (!cloudReadyRef.current || !cloudOwnerRef.current) return;
+      if (polling || !cloudReadyRef.current || !cloudOwnerRef.current) return;
+      polling = true;
       try {
+        const previous = cloudOwnerRef.current;
+        if (previous.role !== 'owner') {
+          const {data:profile,error} = await supabase.from('profiles')
+            .select('id,full_name,username,role,permissions,active,branch_id').eq('id',previous.id).maybeSingle();
+          if (!active || !cloudReadyRef.current || cloudOwnerRef.current?.id !== previous.id) return;
+          if (error) throw error;
+          if (!profile?.active) {
+            cloudReadyRef.current = false;
+            cloudOwnerRef.current = null;
+            cloudProfilesRef.current = [];
+            setUserId(null);
+            await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+            setCloudState({loading:false,ready:false,error:'Cuenta inactiva. Contacta al dueño.'});
+            return;
+          }
+          if (JSON.stringify(profile)!==JSON.stringify(previous)) {
+            await fetchCloud();
+            return;
+          }
+        }
         const snapshot = await readCloudState(cloudOwnerRef.current);
         if (!active || snapshot.revision === cloudRevisionRef.current) return;
         // La cola evita sustituir un cambio que aún está siendo guardado.
@@ -274,7 +297,17 @@ export function AppProvider({ children }) {
         cloudRevisionRef.current = snapshot.revision;
         cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
         setDb(cloudDbRef.current);
-      } catch (error) { if (active) setCloudState(s => ({ ...s, error: error.message })); }
+      } catch (error) {
+        if (active) {
+          // Ante un fallo de autorización o sesión, no conservar pantallas abiertas.
+          if (['42501','PGRST301','PGRST116'].includes(error.code) || /perfil activo|perfil inactivo|sesión inválida|inicia sesión|jwt/i.test(error.message||'')) {
+            cloudReadyRef.current=false;cloudOwnerRef.current=null;cloudProfilesRef.current=[];
+            setUserId(null);
+            await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+            setCloudState({loading:false,ready:false,error:'Acceso revocado. Contacta al dueño.'});
+          } else setCloudState(s=>({...s,error:error.message}));
+        }
+      } finally { polling=false; }
     };
     const timer = setInterval(poll, 3500);
     const onFocus = () => { poll(); };
@@ -334,6 +367,10 @@ export function AppProvider({ children }) {
     await fetchCloud();
     return true;
   };
+  const discountWithManager = async (email,password,orderId,percent,version) => {
+    await executeWithManager(email,password,'set_discount_v5',{orderId,percent,version,branchId:db.settings.activeBranchId});
+    await fetchCloud();return true;
+  };
   const user = db.users.find(u => u.id === userId && u.active) || null;
 
   // Cuentas reales: el correo y la contraseña se validan en Supabase Auth.
@@ -384,7 +421,7 @@ export function AppProvider({ children }) {
   const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
 
   // CREAR PEDIDO: lo registra como pendiente de pago.
-  const submitOrder = async (items, origin, tableId, customer, address) => {
+  const submitOrder = async (items, origin, tableId, customer, address, phone) => {
     if (!items.length) throw Error('El carrito está vacío');
     const order = {
       id: uid(),
@@ -393,12 +430,13 @@ export function AppProvider({ children }) {
       tableId,
       customer,
       address,
+      phone,
       status: 'pending',
       createdAt: new Date().toISOString(),
       version: 1,
       branchId: db.settings.activeBranchId || 'central'
     };
-    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, branchId: db.settings.activeBranchId });
+    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, phone, branchId: db.settings.activeBranchId });
     const ok = await update(s => ({ ...s, orders: [order, ...s.orders] }));
     if (!ok) throw Error('El pedido no pudo guardarse en la nube.');
     return order;
@@ -429,7 +467,7 @@ export function AppProvider({ children }) {
   });
 
   // CONFIRMAR PAGO: registra el cobro mixto, aplica vuelto y descuenta ingredientes según receta.
-  const payOrder = async (id, payments) => {
+  const payOrder = async (id, payments, options={}) => {
     const order = db.orders.find(o => o.id === id);
     if (!order || order.status !== 'pending') return 'El pedido ya no está pendiente.';
     if(order.branchId !== (db.settings.activeBranchId||'central'))return 'La comanda pertenece a otra sucursal.';
@@ -439,7 +477,7 @@ export function AppProvider({ children }) {
       return 'No hay tasa BCV verificada. Conéctate a internet y actualízala antes de cobrar en bolívares.';
     }
 
-    if (!payments.length) return 'Debes agregar al menos una forma de pago.';
+    if (!payments.length && !(order.discountPercent===100 && order.discountAuthorizedBy && orderTotal(order)===0)) return 'Debes agregar al menos una forma de pago.';
 
     const paymentTotalUsd = payments.reduce((s, p) => s + Number(p.amountUsd || 0), 0);
     if (payments.some(p => !Number.isFinite(Number(p.amountUsd)) || Number(p.amountUsd) <= 0)) {
@@ -469,7 +507,7 @@ export function AppProvider({ children }) {
 
     if (cloudConfigured) {
       try {
-        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), branchId: db.settings.activeBranchId });
+        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
         return null;
       } catch (error) { return error.message; }
     }
@@ -528,7 +566,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }

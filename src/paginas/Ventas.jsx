@@ -2,12 +2,13 @@
  * Punto de venta: carrito, confirmación de pago mixto, vuelto y entrega.
  * Aquí la cajera crea pedidos, los cobra y confirma la entrega final.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
-import { describePayments, isBsMethod, money, moneyBs, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
+import { describePayments, isBsMethod, money, moneyBs, orderSubtotal, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
+import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } from '../lib/avisosMesa';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
@@ -77,16 +78,26 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
 }
 
 export default function Sales() {
-  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
+  const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
+  const [route,setRoute]=useState('normal'),[routeFee,setRouteFee]=useState('0'),[routeReason,setRouteReason]=useState(''),[collectUsd,setCollectUsd]=useState(true);
+  const [receiptAmounts,setReceiptAmounts]=useState({}),[busyDelivery,setBusyDelivery]=useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [msg, setMsg] = useState('');
   const [edit, setEdit] = useState(false);
   const [cancelPending,setCancelPending]=useState(null);
+  const [discount,setDiscount]=useState('0');
+  const [discountPending,setDiscountPending]=useState(null);
   const [category, setCategory] = useState('Todos');
   const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
+  const [sonidoMesaActivo,setSonidoMesaActivo] = useState(false);
+  const [errorSonidoMesa,setErrorSonidoMesa] = useState('');
+  const [alertasMesa,setAlertasMesa] = useState([]);
+  const audioMesaRef = useRef(null);
+  const vistosMesaRef = useRef(new Set());
 
   const rate = Number(db.settings.bsPerUsd || 1);
   const hasVerifiedRate = hayTasaVerificada(db.settings);
@@ -98,11 +109,36 @@ export default function Sales() {
   const isPending = current?.status === 'pending';
   const displayed = db.products.filter(p => p.available && (category === 'Todos' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
   const totalCurrent = current ? orderTotal(current) : 0;
+  const branchId = db.settings.activeBranchId || 'central';
+  const mesasPendientes = useMemo(() => ordenesMesaPendientes(db.orders,branchId), [db.orders,branchId]);
+
+  // Los pedidos QR se guardan en Supabase y llegan mediante la sincronización periódica del store.
+  // Cada ID de comanda se avisa una sola vez, incluso si la mesa edita el pedido pendiente.
+  useEffect(() => {
+    const nuevas = detectarNuevosPedidosMesa(db.orders, vistosMesaRef.current, branchId);
+    nuevas.forEach(o => vistosMesaRef.current.add(o.id));
+    if (!nuevas.length) return;
+    setAlertasMesa(prev => [...new Set([...prev, ...nuevas.map(o=>o.id)])]);
+    if (sonidoMesaActivo) sonarAvisoPedido(audioMesaRef.current);
+  }, [db.orders,branchId,sonidoMesaActivo]);
+
+  const activarSonidoMesa = async () => {
+    try {
+      const Constructor = window.AudioContext || window.webkitAudioContext;
+      if (!Constructor) throw Error('Este navegador no permite alertas sonoras.');
+      const contexto = audioMesaRef.current || new Constructor();
+      audioMesaRef.current = contexto;
+      await contexto.resume();
+      sonarAvisoPedido(contexto); // Prueba audible al activarlo.
+      setSonidoMesaActivo(true);
+      setErrorSonidoMesa('');
+    } catch(e) { setSonidoMesaActivo(false); setErrorSonidoMesa('No fue posible activar el sonido: '+e.message); }
+  };
 
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
     setMsg('');
-    setEdit(false);
+    setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
@@ -110,24 +146,39 @@ export default function Sales() {
   const orderSubmit = async () => {
     if (!items.length) return;
     try {
-      const o = await submitOrder(items, 'local', tableId || undefined);
+      if(origin==='delivery'&&(!customer.trim()||!address.trim()||!phone.trim()))throw Error('Completa cliente, dirección y teléfono.');
+      const o = await submitOrder(items, origin, origin==='local'?tableId||undefined:undefined,customer.trim(),address.trim(),phone.trim());
       setItems([]);
       setSelected(o.id);
       setTableId('');
-      setMsg('Pedido creado: pendiente de pago.');
+      setMsg('Comanda creada: pendiente de pago.');
     } catch (e) {
       setMsg(String(e));
     }
   };
 
+  const hasSpecial=p=>user?.active&&(user.role==='owner'||(user.permissions||[]).includes(p));
+  const requestDiscount=async()=>{
+    if(!current||!cloudConfigured)return;
+    const data={id:current.id,version:current.version||0,percent:Number(discount)};
+    if(!hasSpecial('sales_discount')){setDiscountPending(data);return;}
+    if(!window.confirm('Aplicar '+data.percent+'% de descuento?'))return;
+    try{await operate('set_discount_v5',{orderId:data.id,version:data.version,percent:data.percent,branchId});setMsg('Descuento autorizado.');}catch(e){setMsg(e.message);}
+  };
+  const requestCancel=async()=>{
+    if(!current)return;
+    if(!cloudConfigured||!hasSpecial('sales_cancel')){setCancelPending(current.id);return;}
+    if(!window.confirm('Anular este pedido pendiente?'))return;
+    try{await operate('cancel_order',{orderId:current.id,reason:'Anulación autorizada por usuario delegado',branchId});setMsg('Pedido anulado con autorización.');}catch(e){setMsg(e.message);}
+  };
   const pay = async () => {
     if (!current) return;
-    const built = buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
+    const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
       return;
     }
-    const err = await payOrder(current.id, built.payments);
+    const err = await payOrder(current.id, built.payments,{collectUsdOnDelivery:current.origin==='delivery'&&collectUsd&&built.payments.some(p=>p.method==='Efectivo USD')});
     setMsg(err || 'Pago aprobado: pedido enviado a cocina.');
     if (!err) setEdit(false);
   };
@@ -143,6 +194,28 @@ export default function Sales() {
           {activeSession ? 'Caja abierta' : 'Caja cerrada'}
         </span>
       </Heading>
+
+      <section className="mesa-alert-bar" aria-label="Notificaciones de pedidos de mesa">
+        <div className="mesa-alert-heading">
+          <Bell size={19} />
+          <strong>Pedidos por QR de mesa: {mesasPendientes.length} pendientes</strong>
+          {alertasMesa.some(id=>mesasPendientes.some(o=>o.id===id)) && <span className="badge badge-pending" role="status">Nuevas comandas</span>}
+        </div>
+        <button className="btn muted" type="button" onClick={activarSonidoMesa}>
+          {sonidoMesaActivo ? 'Probar sonido de pedidos' : 'Activar sonido de pedidos'}
+        </button>
+        {errorSonidoMesa && <p className="help" role="status">{errorSonidoMesa}</p>}
+        {mesasPendientes.length > 0 && <div className="mesa-alert-orders" role="status" aria-live="polite">
+          {mesasPendientes.map(o=><button key={o.id} type="button" className={'mesa-alert-order '+(alertasMesa.includes(o.id)?'new':'')} onClick={()=>{
+            setSelected(o.id);
+            setAlertasMesa(ids=>ids.filter(id=>id!==o.id));
+          }}>
+            <strong>{db.tables.find(t=>t.id===o.tableId)?.name || 'Mesa'} · #{o.id.slice(-6)}</strong>
+            <small>{o.items?.map(i=>`${i.qty} × ${i.name}`).join(' · ') || 'Pedido de mesa'} · {money(orderTotal(o))}</small>
+            <span>Abrir comanda</span>
+          </button>)}
+        </div>}
+      </section>
 
       {readyOrders.length > 0 && (
         <section className="panel ready-alert" aria-live="polite">
@@ -164,6 +237,7 @@ export default function Sales() {
         </section>
       )}
 
+      {cloudConfigured&&db.orders.some(o=>o.branchId===branchId&&o.deliveryStatus==='delivered'&&Number(o.cashUsdCents||0)>Number(o.receivedCents||0))&&<section className="panel"><h2>Divisas pendientes de repartidores</h2>{db.orders.filter(o=>o.branchId===branchId&&o.deliveryStatus==='delivered'&&Number(o.cashUsdCents||0)>Number(o.receivedCents||0)).map(o=>{const due=(Number(o.cashUsdCents)-Number(o.receivedCents||0))/100;return <div className="list-line" key={o.id}><div><strong>Pedido #{o.id.slice(-6)} · {o.customer}</strong><small>Pendiente {money(due)}</small><label>Monto recibido USD<input type="number" min="0.01" max={due} step="0.01" value={receiptAmounts[o.id]??due} onChange={e=>setReceiptAmounts(s=>({...s,[o.id]:e.target.value}))}/></label></div><button className="btn primary" disabled={busyDelivery||!activeSession||activeSession.openedBy!==user.id} onClick={async()=>{if(!window.confirm('¿Recibiste físicamente los dólares?'))return;setBusyDelivery(true);try{await operate('delivery_receive_v5',{orderId:o.id,branchId,amountCents:Math.round(Number(receiptAmounts[o.id]??due)*100)});setMsg('Divisas recibidas en caja.');setReceiptAmounts(s=>({...s,[o.id]:undefined}));}catch(e){setMsg(e.message);}finally{setBusyDelivery(false);}}}>Confirmar recepción</button></div>;})}</section>}
       <div className="pos-layout">
         <section>
           <div className="toolbar">
@@ -189,6 +263,8 @@ export default function Sales() {
             <h2>Nuevo pedido</h2>
             <ShoppingBag size={20} />
           </div>
+          <label>Origen<select value={origin} onChange={e=>setOrigin(e.target.value)}><option value="local">Local / mesa</option><option value="delivery">Delivery</option></select></label>
+          {origin==='delivery'&&<><label>Cliente<input value={customer} onChange={e=>setCustomer(e.target.value)}/></label><label>Dirección<input value={address} onChange={e=>setAddress(e.target.value)}/></label><label>Teléfono con código de país<input value={phone} onChange={e=>setPhone(e.target.value)}/></label></>}
           <label>
             Mesa (opcional)
             <select value={tableId} onChange={e => setTableId(e.target.value)}>
@@ -201,7 +277,7 @@ export default function Sales() {
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
           </div>
-          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear pedido</button>
+          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear comanda</button>
 
           <div className="panel-header lower">
             <h2>Pendientes</h2>
@@ -242,6 +318,8 @@ export default function Sales() {
                     {outdatedRate && <span className="rate-warning"> · Advertencia: revisar vigencia</span>}
                   </div>
 
+                  <div className="notice compact"><label>Descuento autorizado (%)<input type="number" min="0" max="100" step="1" value={discount} onChange={e=>setDiscount(e.target.value)}/></label><button className="btn muted" disabled={!cloudConfigured||discount===''||!Number.isInteger(Number(discount))||Number(discount)<0||Number(discount)>100} onClick={requestDiscount}>{hasSpecial('sales_discount')?'Aplicar descuento':'Solicitar autorización'}</button><p>Subtotal: {money(orderSubtotal(current))} · Descuento vigente: {Number(current.discountPercent||0)}% · Total: {money(totalCurrent)}</p></div>
+                  {current.origin==='delivery'&&<div className="notice compact"><h3>Ruta del delivery</h3><label>Recorrido<select value={route} onChange={e=>setRoute(e.target.value)}><option value="normal">Habitual · gratis</option><option value="extended">Largo · recargo acordado</option></select></label>{route==='extended'&&<><label>Recargo al cliente USD<input type="number" min="0" step="0.01" value={routeFee} onChange={e=>setRouteFee(e.target.value)}/></label><label>Motivo<input value={routeReason} onChange={e=>setRouteReason(e.target.value)}/></label></>}<button className="btn muted" disabled={busyDelivery||!cloudConfigured} onClick={async()=>{setBusyDelivery(true);try{await operate('delivery_quote_v5',{orderId:current.id,branchId,route,feeCents:route==='normal'?0:Math.round(Number(routeFee)*100),reason:routeReason});setMsg('Ruta registrada.');}catch(e){setMsg(e.message);}finally{setBusyDelivery(false);}}}>Confirmar ruta antes de cobrar</button><p>Recargo vigente: {money(Number(current.customerFeeCents||0)/100)}</p>{payments.some(p=>p.method==='Efectivo USD')&&<label><input type="checkbox" checked={collectUsd} onChange={e=>setCollectUsd(e.target.checked)}/> Repartidor cobrará los dólares físicos al entregar</label>}</div>}
                   <div className="payment-builder">
                     <div className="panel-header lower">
                       <h2>Pago del cliente</h2>
@@ -303,12 +381,12 @@ export default function Sales() {
                     </div>
                   </div>
 
-                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
+                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
                     Confirmar pago · {money(orderTotal(current))}
                   </button>
                   <div className="row">
                     <button className="btn muted" onClick={() => setEdit(v => !v)}>Editar</button>
-                    <button className="btn danger-outline" onClick={() => setCancelPending(current.id)}>Cancelar</button>
+                    <button className="btn danger-outline" onClick={requestCancel}>Cancelar</button>
                   </div>
 
                   {edit && (
@@ -332,6 +410,7 @@ export default function Sales() {
             </div>
           )}
 
+          {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
           {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
             if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por el dueño');
             else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }

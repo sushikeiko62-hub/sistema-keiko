@@ -1,0 +1,26 @@
+import {useState} from 'react';
+import {useApp,uid,moneyBs} from '../store';
+import {guardarRemuneracion,guardarAdelanto,vistaNominaSemanal,liquidarNominaSemanal} from '../lib/nominaV5';
+const cents=n=>Math.round(Number(n)*100);
+const methods=['Efectivo Bs','Pago móvil','Transferencia','Punto de venta'];
+export default function NominaSemanal(){
+ const {db,user,update}=useApp(),branch=db.settings.activeBranchId||'central';
+ const [employeeId,setEmployee]=useState(''),[mode,setMode]=useState('salary'),[salary,setSalary]=useState(''),[days,setDays]=useState('6');
+ const [advance,setAdvance]=useState(''),[reason,setReason]=useState(''),[method,setMethod]=useState('Pago móvil'),[period,setPeriod]=useState(''),[absent,setAbsent]=useState('0'),[absenceReason,setAbsenceReason]=useState(''),[deduction,setDeduction]=useState('0'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const employees=db.employees.filter(e=>e.active&&e.branchId===branch),emp=employees.find(e=>e.id===employeeId);
+ let preview=null,error='';
+ if(emp?.payMode==='salary'){try{preview=vistaNominaSemanal(db,emp.id,{absentDays:Number(absent),advanceCents:cents(deduction)});}catch(e){error=e.message;}}
+ const run=async(fn,msg)=>{if(busy)return;setBusy(true);setNotice('');try{if(!await update(fn))throw Error('No se confirmó el guardado.');setNotice(msg);}catch(e){setNotice(e.message);}finally{setBusy(false);}};
+ if(user?.role!=='owner')return null;
+ return <section className="panel"><h2>Nómina semanal y vales</h2><label>Empleado<select aria-label="Empleado" value={employeeId} onChange={e=>{const id=e.target.value,x=employees.find(v=>v.id===id);setEmployee(id);setMode(x?.payMode||'salary');setSalary(String(x?.salaryBs||''));setDays(String(x?.payScheduledDays||6));setDeduction('0');setAbsent('0');setAbsenceReason('');}}><option value="">Selecciona empleado</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+ {emp&&<><div className="two-cols"><section><h3>Remuneración</h3><label>Modalidad<select value={mode} onChange={e=>setMode(e.target.value)}><option value="salary">Salario semanal en Bs</option><option value="delivery">Pago por entrega</option></select></label>
+ {mode==='salary'&&<><label>Salario semanal Bs<input type="number" min="0.01" step="0.01" value={salary} onChange={e=>setSalary(e.target.value)}/></label><label>Días laborables de la semana<input type="number" min="1" max="7" step="1" value={days} onChange={e=>setDays(e.target.value)}/></label></>}
+ <button className="btn primary" disabled={busy} onClick={()=>run(s=>guardarRemuneracion(s,emp.id,{mode,currency:'VES',periodDays:7,scheduledDays:Number(days),salaryCents:cents(salary)},user),'Remuneración guardada.')}>Guardar remuneración</button></section>
+ <section><h3>Vale o adelanto</h3><label>Monto Bs<input type="number" min="0.01" step="0.01" value={advance} onChange={e=>setAdvance(e.target.value)}/></label><label>Motivo<input value={reason} onChange={e=>setReason(e.target.value)}/></label><label>Método<select value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label><button className="btn muted" disabled={busy||emp.payMode!=='salary'||Number(advance)<=0||reason.trim().length<3} onClick={()=>{const input={id:uid(),at:new Date().toISOString(),employeeId:emp.id,branchId:branch,currency:'VES',amount:cents(advance),method,reason};run(s=>guardarAdelanto(s,input,user),'Adelanto registrado.');}}>Registrar adelanto</button></section></div>
+ {emp.payMode==='salary'&&<section><h3>Liquidar semana</h3><label>Semana (AAAA-SNN)<input value={period} onChange={e=>setPeriod(e.target.value)} placeholder="2026-S49"/></label><label>Faltas no remuneradas<input type="number" min="0" max={emp.payScheduledDays||7} value={absent} onChange={e=>setAbsent(e.target.value)}/></label>{Number(absent)>0&&<label>Motivo<input value={absenceReason} onChange={e=>setAbsenceReason(e.target.value)}/></label>}
+ <label>Adelanto a descontar ahora (Bs)<input type="number" min="0" step="0.01" value={deduction} onChange={e=>setDeduction(e.target.value)}/></label>
+ {preview?<>{[['Salario',preview.salario],['Faltas',-preview.ausencia],['Consumos',-preview.consumos],['Adelantos',-preview.adelantos],['Total neto',preview.neto],['Saldo de adelantos antes del pago',preview.pendingAdvances]].map(([label,v])=><div className="list-line" key={label}><span>{label}</span><b>{moneyBs(v/100)}</b></div>)}</>:<p className="error">{error}</p>}
+ <label>Método de pago de nómina<select value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label>
+ <button className="btn primary" disabled={busy||!preview||!period.trim()} onClick={()=>{if(!window.confirm('Confirma el pago de '+moneyBs(preview.neto/100)+' a '+emp.name))return;const input={id:uid(),at:new Date().toISOString(),employeeId:emp.id,period:period.trim(),absentDays:Number(absent),advanceCents:cents(deduction),reason:absenceReason,method,expectedNet:preview.neto};run(s=>liquidarNominaSemanal(s,input,user),'Nómina liquidada.');}}>Confirmar pago</button></section>}
+ {emp.payMode==='delivery'&&<p className="help">Este empleado se liquida por carreras en Delivery.</p>}</>}{notice&&<p className="feedback" role="status">{notice}</p>}</section>;
+}

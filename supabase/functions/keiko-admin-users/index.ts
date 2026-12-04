@@ -5,7 +5,7 @@ const allowedOrigin = Deno.env.get('KEIKO_ALLOWED_ORIGIN') || 'https://sistema-k
 const headers = {'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json'};
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers});
 const allowedRoles = new Set(['manager', 'cashier', 'branch', 'kitchen', 'delivery']);
-const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones']);
+const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones','tecnico','sales_discount','sales_cancel','delivery_reassign','delivery_settle']);
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null,{headers,status:204});
   if (req.method !== 'POST') return reply({error:'Método no permitido'},405);
@@ -24,6 +24,27 @@ Deno.serve(async req => {
     if (roleError || !owner?.active || owner.role !== 'owner') return reply({error:'Solo el dueño puede administrar estas cuentas'},403);
     const body = await req.json();
     const action = String(body?.action || 'create');
+    if (action === 'set_active') {
+      const targetId = String(body?.userId || '');
+      const active = body?.active;
+      if (!/^[a-f0-9-]{36}$/i.test(targetId) || targetId === user.id || typeof active !== 'boolean') return reply({error:'Usuario o estado no válido'},400);
+      const {data:target,error:targetError} = await adminClient.from('profiles').select('id,role,active').eq('id',targetId).maybeSingle();
+      if (targetError || !target || target.role === 'owner') return reply({error:'Cuenta no disponible'},403);
+      // Al desactivar, primero revocar acceso a datos. Si el bloqueo Auth falla,
+      // el perfil sigue inactivo (fail closed). Al reactivar, desbloquear primero.
+      if (!active) {
+        const {error} = await adminClient.from('profiles').update({active:false}).eq('id',targetId).neq('role','owner');
+        if (error) return reply({error:'No se pudo desactivar el perfil'},500);
+      }
+      const authChange = await adminClient.auth.admin.updateUserById(targetId,{ban_duration:active?'none':'876000h'});
+      if (authChange.error) return reply({error:active?'No se pudo reactivar Auth':'Perfil desactivado; no se pudo completar el bloqueo Auth. Reintenta.'},500);
+      if (active) {
+        const {error} = await adminClient.from('profiles').update({active:true}).eq('id',targetId).neq('role','owner');
+        if (error) return reply({error:'No se pudo reactivar el perfil'},500);
+      }
+      console.info('keiko-admin-users access', active, 'by',user.id,'target',targetId);
+      return reply({ok:true});
+    }
     const password = String(body?.password || '');
     if (password.length < 12 || password.length > 128) return reply({error:'La contraseña debe tener de 12 a 128 caracteres'},400);
     if (action === 'reset_password') {
@@ -41,7 +62,7 @@ Deno.serve(async req => {
     const fullName = String(body?.fullName || '').trim();
     const role = String(body?.role || '');
     const branchId = String(body?.branchId || 'central');
-    const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string)))] : [];
+    const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string) && (p !== 'tecnico' || role === 'manager')))] : [];
     if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || fullName.length<2 || fullName.length>120 || !allowedRoles.has(role) || branchId.length>100) return reply({error:'Datos del empleado inválidos'},400);
     const created = await adminClient.auth.admin.createUser({email,password,email_confirm:true});
     if (created.error || !created.data.user) return reply({error:'No se pudo crear el usuario (comprueba si el correo ya está registrado)'},400);

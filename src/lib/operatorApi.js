@@ -4,7 +4,7 @@ import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
 
 export async function executeOperation(action, data = {}, requestId = crypto.randomUUID(), client = supabase) {
   if (!client) throw Error('Supabase no configurado.');
-  const rpcName = ['employee_register','attendance_mark','employee_purchase','payroll_run'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
+  const rpcName = ['employee_register','attendance_mark','employee_purchase','payroll_run','payroll_run_v5'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
   const { data: result, error } = await client.rpc(rpcName, {
     p_action: action, p_data: data, p_request_id: requestId
   });
@@ -24,8 +24,9 @@ export async function executeWithManager(email, password, action, data = {}) {
     const { data: auth, error } = await isolated.auth.signInWithPassword({ email: email.trim(), password });
     if (error || !auth?.user) throw Error('Credenciales no válidas');
     const { data: profile, error: profileError } = await isolated.from('profiles')
-      .select('role,active').eq('id', auth.user.id).maybeSingle();
-    if (profileError || !profile?.active || profile.role !== 'owner') {
+      .select('role,active,permissions').eq('id', auth.user.id).maybeSingle();
+    const needed=action==='set_discount_v5'?'sales_discount':action==='cancel_order'?'sales_cancel':null;
+    if (profileError || !profile?.active || (profile.role !== 'owner' && !(needed&&(profile.permissions||[]).includes(needed)))) {
       throw Error('La cuenta no tiene autorización administrativa');
     }
     return await executeOperation(action, data, crypto.randomUUID(), isolated);

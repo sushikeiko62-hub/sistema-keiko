@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { ExternalLink, Settings } from 'lucide-react';
 import { roles } from '../roles';
-import { PANTALLAS, PERMISOS_ROL } from '../permisos';
+import { PERMISOS_CONFIGURABLES, PERMISOS_ROL } from '../permisos';
 import { moneyBs, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading } from '../componentes/Comunes';
@@ -21,6 +21,7 @@ export default function UsersPage() {
   const [resetTarget,setResetTarget]=useState(null);
   const [resetPassword,setResetPassword]=useState('');
   const [passwordSaving,setPasswordSaving]=useState(false);
+  const [accessSaving,setAccessSaving]=useState(null);
   const [selectedUser,setSelectedUser]=useState(db.users[0]?.id || null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -33,11 +34,21 @@ export default function UsersPage() {
   if (cloudConfigured) {
     const allowed = user?.role === 'owner';
     const chosen = db.users.find(u => u.id === cloudEditing?.id);
+    const changeAccess = async (target,active) => {
+      if (!allowed || target.role==='owner' || accessSaving) return;
+      if (!window.confirm((active?'Reactivar ':'Desactivar ')+target.name+'? Su historial se conservará.')) return;
+      setAccessSaving(target.id);setCloudNotice('');
+      try {
+        const {data,error}=await supabase.functions.invoke('keiko-admin-users',{body:{action:'set_active',userId:target.id,active}});
+        if(error||!data?.ok)throw Error(data?.error||error?.message||'No se pudo modificar el acceso');
+        await refreshCloud();
+        setCloudNotice(active?'Cuenta reactivada.':'Cuenta desactivada. El historial se conserva.');
+      } catch(e){setCloudNotice(e.message);} finally{setAccessSaving(null);}
+    };
     const save = async () => {
       if (!allowed || !chosen || chosen.role === 'owner') return;
       try {
         const {error} = await supabase.from('profiles').update({
-          active: cloudEditing.active,
           permissions: cloudEditing.permissions,
           branch_id: cloudEditing.branchId
         }).eq('id', chosen.id);
@@ -83,7 +94,7 @@ export default function UsersPage() {
         <label>Sucursal<select value={employeeForm.branchId} onChange={e=>setEmployeeForm(f=>({...f,branchId:e.target.value}))}>
           {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
-        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+        <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={employeeForm.permissions.includes(id)} onChange={e=>setEmployeeForm(f=>({...f,permissions:e.target.checked?[...f.permissions,id]:f.permissions.filter(v=>v!==id)}))}/>{label}
         </label>)}</div>
         <button className="btn primary" disabled={employeeSaving||!employeeForm.email.includes('@')||employeeForm.fullName.trim().length<2||employeeForm.password.length<12} onClick={createEmployee}>{employeeSaving?'Creando...':'Crear usuario'}</button>
@@ -93,7 +104,7 @@ export default function UsersPage() {
         <p className="help">El alta de una cuenta se realiza en Supabase Auth; aquí el dueño gestiona los perfiles que ya están registrados. Ninguna contraseña se guarda en el navegador.</p>
         {db.users.map(u => <div className="list-line" key={u.id}>
           <div><strong>{u.name}</strong><small>{u.role} · {u.branchId || 'central'} · {u.active ? 'Activo' : 'Inactivo'}</small></div>
-          {allowed && u.role !== 'owner' && <div className="row"><button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button><button className="btn muted" onClick={()=>{setResetTarget(u.id);setResetPassword('')}}>Cambiar clave</button></div>}
+          {allowed && u.role !== 'owner' && <div className="row"><button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button><button className="btn muted" onClick={()=>{setResetTarget(u.id);setResetPassword('')}}>Cambiar clave</button><button className="btn muted" disabled={!!accessSaving} onClick={()=>changeAccess(u,!u.active)}>{accessSaving===u.id?'Guardando…':u.active?'Desactivar acceso':'Reactivar acceso'}</button></div>}
         </div>)}
       </section>
       {resetTarget && <section className="panel narrow"><h2>Cambiar contraseña del empleado</h2><p className="help">Solo el dueño. La contraseña anterior no se muestra ni se necesita.</p><label>Nueva contraseña<CampoClave value={resetPassword} onChange={e=>setResetPassword(e.target.value)} autoComplete="new-password" /></label><div className="row"><button className="btn muted" onClick={()=>{setResetTarget(null);setResetPassword('')}}>Cancelar</button><button className="btn primary" disabled={passwordSaving||resetPassword.length<12} onClick={resetEmployeePassword}>{passwordSaving?'Guardando...':'Guardar nueva clave'}</button></div></section>}
@@ -102,8 +113,8 @@ export default function UsersPage() {
         <label>Sucursal<select value={cloudEditing.branchId} onChange={e=>setCloudEditing(s=>({...s,branchId:e.target.value}))}>
           {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
-        <label className="permission-check"><input type="checkbox" checked={cloudEditing.active} onChange={e=>setCloudEditing(s=>({...s,active:e.target.checked}))}/> Cuenta activa</label>
-        <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+        <p className="help">Estado de acceso: {chosen.active?'Activo':'Inactivo'}. Usa el botón Desactivar/Reactivar de la lista de cuentas.</p>
+        <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={cloudEditing.permissions.includes(id)} onChange={e=>setCloudEditing(s=>({...s,permissions:e.target.checked?[...new Set([...s.permissions,id])]:s.permissions.filter(p=>p!==id)}))}/>{label}
         </label>)}</div>
         <div className="row"><button className="btn muted" onClick={()=>setCloudEditing(null)}>Cancelar</button><button className="btn primary" onClick={save}>Guardar permisos en Supabase</button></div>
@@ -198,7 +209,7 @@ export default function UsersPage() {
         {(() => {
           const chosen=db.users.find(u=>u.id===selectedUser);
           if(!chosen)return null;
-          return <div className="permission-grid">{PANTALLAS.map(([id,label])=><label className="permission-check" key={id}>
+          return <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
             <input type="checkbox" disabled={chosen.role==='owner'} checked={chosen.role==='owner' || (chosen.permissions || PERMISOS_ROL[chosen.role] || []).includes(id)} onChange={e=>update(s=>{
               const u=s.users.find(x=>x.id===chosen.id);
               const current=u.permissions || PERMISOS_ROL[u.role] || [];

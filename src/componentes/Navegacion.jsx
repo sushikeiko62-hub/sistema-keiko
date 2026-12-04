@@ -27,6 +27,9 @@ import RecipesPage from '../paginas/Recetas';
 import MiCuenta from '../paginas/MiCuenta';
 import Divisas from '../paginas/Divisas';
 import CampoClave from './CampoClave';
+import PanelTecnico from '../paginas/PanelTecnico';
+import Gastos from '../paginas/Gastos';
+import MisDelivery from '../paginas/MisDelivery';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -36,6 +39,7 @@ const nav = [
   { id: 'menu', label: 'Menú', icon: BookOpen },
   { id: 'mesas', label: 'Mesas y QR', icon: QrCode },
   { id: 'cocina', label: 'Cocina', icon: ChefHat },
+  { id: 'mis-delivery', label: 'Mis pedidos asignados', icon: Truck },
   { id: 'delivery', label: 'Delivery', icon: Truck },
   { id: 'sucursal', label: 'Inventario', icon: Package },
   { id: 'recetas', label: 'Recetas', icon: ScrollText },
@@ -45,7 +49,9 @@ const nav = [
   { id: 'divisas', label: 'Compra y venta de dólares', icon: Wallet },
   { id: 'sucursales', label: 'Sucursales', icon: Building2 },
   { id: 'usuarios', label: 'Usuarios', icon: Users },
-  { id: 'configuraciones', label: 'Configuraciones', icon: Settings }
+  { id: 'configuraciones', label: 'Configuraciones', icon: Settings },
+  { id: 'gastos', label: 'Gastos y proveedores', icon: Wallet },
+  { id: 'tecnico', label: 'Panel técnico privado', icon: KeyRound }
 ];
 
 function Login() {
@@ -201,11 +207,14 @@ export default function Shell() {
             <Route path="/menu" element={<MenuManager />} />
             <Route path="/mesas" element={<Tables />} />
             <Route path="/cocina" element={<Kitchen />} />
+            <Route path="/mis-delivery" element={<MisDelivery />} />
             <Route path="/delivery" element={<DeliveryAdmin />} />
             <Route path="/sucursal" element={<Branch />} />
             <Route path="/recetas" element={<RecipesPage />} />
             <Route path="/usuarios" element={<UsersPage />} />
             <Route path="/configuraciones" element={<SettingsPage />} />
+            <Route path="/gastos" element={<Gastos />} />
+            <Route path="/tecnico" element={<PanelTecnico />} />
             <Route path="/mi-cuenta" element={<MiCuenta />} />
             <Route path="/empleados" element={<StaffPage />} />
             <Route path="/consumos" element={<EmployeeMenu />} />
