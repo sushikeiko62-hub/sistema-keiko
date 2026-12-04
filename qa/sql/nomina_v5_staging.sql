@@ -109,7 +109,7 @@ END $$; OR coalesce(p_data->>'absentDays','') !~ '^[0-9]{1,3} RAISE EXCEPTION 'D
  RETURN v_result;
 END $$; THEN RAISE EXCEPTION 'Días inválidos'; END IF;
        v_scheduled:=(p_data->>'scheduledDays')::integer; v_absent:=(p_data->>'absentDays')::integer;
-       IF v_scheduled<1 OR v_scheduled>366 OR v_absent>v_scheduled THEN RAISE EXCEPTION 'Días fuera del periodo'; END IF;
+       IF v_scheduled<1 OR v_scheduled>7 OR v_absent>v_scheduled THEN RAISE EXCEPTION 'Días fuera del periodo'; END IF;
        v_reason:=btrim(coalesce(p_data->>'absenceReason',''));
        IF v_absent>0 AND (prof.role<>'owner' OR length(v_reason)<3 OR length(v_reason)>500) THEN RAISE EXCEPTION 'Las faltas requieren confirmación del dueño y motivo'; END IF;
        v_absence:=round(v_salary*v_absent/v_scheduled,2);
