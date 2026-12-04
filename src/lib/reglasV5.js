@@ -89,3 +89,51 @@ export function cambiarAccesoUsuario(actor,target,active){
  requireThat(typeof active==='boolean','Estado inválido');
  return {...target,active};
 }
+
+/** Modalidad de remuneración independiente de la cuenta de acceso.
+ * El dueño fija el salario por periodo o el pago variable por entrega.
+ */
+export function configurarRemuneracion(employee,config,actor){
+ requireThat(actor?.active&&actor.role==='owner','Solo el dueño configura la remuneración');
+ requireThat(employee?.id&&employee.active,'Empleado inválido');
+ requireThat(['salary','delivery'].includes(config.mode),'Modalidad inválida');
+ if(config.mode==='delivery')return {...employee,payMode:'delivery',salaryCents:null,payPeriodDays:null,payCurrency:null};
+ const salaryCents=cents(config.salaryCents);
+ currency(config.currency);
+ requireThat(Number.isInteger(config.periodDays)&&config.periodDays>=1&&config.periodDays<=366,'Periodo salarial inválido');
+ return {...employee,payMode:'salary',salaryCents,payPeriodDays:config.periodDays,payCurrency:config.currency};
+}
+export function calcularNominaEmpleado(employee,{consumos=0,adelantos=0,diasFaltados=0}={}){
+ requireThat(employee?.payMode==='salary','El repartidor se liquida por entregas, no por salario');
+ return {...calcularNomina({salario:employee.salaryCents,consumos,adelantos,diasProgramados:employee.payPeriodDays,diasFaltados}),currency:employee.payCurrency};
+}
+/** Los importes de la carrera y del recargo al cliente son independientes.
+ * El recargo se acuerda y registra en ventas ANTES de cobrar el pedido.
+ */
+export function cotizarEntrega({route,driverFeeCents,driverCurrency,customerFeeCents=0,routeReason=''}){
+ requireThat(['normal','extended'].includes(route),'Tipo de ruta inválido');
+ cents(driverFeeCents);currency(driverCurrency);cents(customerFeeCents,true);
+ requireThat(route==='extended'||customerFeeCents===0,'El delivery normal es gratuito para el cliente');
+ requireThat(route!=='extended'||routeReason.trim().length>=3,'Indica el motivo de la ruta extendida');
+ return {route,driverFeeCents,driverCurrency,customerFeeCents,customerCurrency:'USD',routeReason:route==='extended'?routeReason.trim():''};
+}
+export function asignarEntrega(order,driver,quote,actor){
+ requireActor(actor,order.branchId,'delivery');
+ requireThat(order.origin==='delivery'&&order.status==='ready'&&!order.driverId,'Pedido no disponible para asignar');
+ requireThat(driver?.active&&driver.role==='delivery'&&driver.payMode==='delivery'&&driver.branchId===order.branchId,'Repartidor inválido');
+ const fee=cotizarEntrega(quote);
+ requireThat(fee.customerFeeCents===(order.customerFeeCents||0),'El recargo al cliente debe estar confirmado en ventas');
+ return {...order,...fee,driverId:driver.id,status:'assigned',assignedBy:actor.id};
+}
+export function resumenCarreras(orders,driverId){
+ const result={USD:{eligible:0,blocked:0,paid:0},VES:{eligible:0,blocked:0,paid:0}};
+ const seen=new Set();
+ for(const order of orders){
+  if(order.driverId!==driverId||order.status!=='delivered'||seen.has(order.id))continue;
+  seen.add(order.id);
+  const cur=currency(order.driverCurrency),amount=cents(order.driverFeeCents);
+  const bucket=order.settled?'paid':cents(order.receivedCents||0,true)===cents(order.cashUsdCents||0,true)?'eligible':'blocked';
+  result[cur][bucket]=add(result[cur][bucket],amount);
+ }
+ return result;
+}
