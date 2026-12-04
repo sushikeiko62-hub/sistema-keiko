@@ -114,7 +114,7 @@ export default function Sales() {
       setItems([]);
       setSelected(o.id);
       setTableId('');
-      setMsg('Pedido creado: pendiente de pago.');
+      setMsg('Comanda creada: pendiente de pago.');
     } catch (e) {
       setMsg(String(e));
     }
@@ -201,7 +201,7 @@ export default function Sales() {
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
           </div>
-          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear pedido</button>
+          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear comanda</button>
 
           <div className="panel-header lower">
             <h2>Pendientes</h2>
