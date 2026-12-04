@@ -5,11 +5,11 @@ export const PANTALLAS = [
  ['delivery','Delivery'], ['sucursal','Inventario'], ['recetas','Recetas'],
  ['empleados','Personal y nómina'], ['consumos','Menú empleados'],
  ['reportes','Reportes'], ['divisas','Compra y venta de dólares'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
- ['configuraciones','Configuraciones']
+ ['configuraciones','Configuraciones'], ['tecnico','Panel técnico privado']
 ];
 export const PERMISOS_ROL = {
  owner: PANTALLAS.map(([id])=>id),
- admin: PANTALLAS.filter(([id])=>id!=='divisas').map(([id])=>id),
+ admin: PANTALLAS.filter(([id])=>!['divisas','tecnico'].includes(id)).map(([id])=>id),
  cashier: ['ventas','caja','mesas','delivery','consumos'],
  branch: ['sucursal','recetas'],
  kitchen: ['cocina']
@@ -17,6 +17,8 @@ export const PERMISOS_ROL = {
 export function permisoUsuario(user,pagina){
  if(pagina==='estado-pedidos')return true;
  if(!user || !user.active)return false;
+ // El acceso técnico no se deriva de ser dueño o administrador.
+ if(pagina==='tecnico')return user.role==='admin'&&(user.permissions||[]).includes('tecnico');
  if(user.role==='owner')return true;
  return (user.permissions ?? PERMISOS_ROL[user.role] ?? []).includes(pagina);
 }
