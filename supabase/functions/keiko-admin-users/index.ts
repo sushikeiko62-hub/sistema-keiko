@@ -5,7 +5,7 @@ const allowedOrigin = Deno.env.get('KEIKO_ALLOWED_ORIGIN') || 'https://sistema-k
 const headers = {'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json'};
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers});
 const allowedRoles = new Set(['manager', 'cashier', 'branch', 'kitchen', 'delivery']);
-const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones']);
+const allowedPages = new Set(['principal','ventas','caja','menu','mesas','cocina','delivery','sucursal','recetas','empleados','consumos','reportes','divisas','sucursales','usuarios','configuraciones','tecnico']);
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null,{headers,status:204});
   if (req.method !== 'POST') return reply({error:'Método no permitido'},405);
@@ -62,7 +62,7 @@ Deno.serve(async req => {
     const fullName = String(body?.fullName || '').trim();
     const role = String(body?.role || '');
     const branchId = String(body?.branchId || 'central');
-    const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string)))] : [];
+    const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string) && (p !== 'tecnico' || role === 'manager')))] : [];
     if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || fullName.length<2 || fullName.length>120 || !allowedRoles.has(role) || branchId.length>100) return reply({error:'Datos del empleado inválidos'},400);
     const created = await adminClient.auth.admin.createUser({email,password,email_confirm:true});
     if (created.error || !created.data.user) return reply({error:'No se pudo crear el usuario (comprueba si el correo ya está registrado)'},400);
