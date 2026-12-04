@@ -57,6 +57,13 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f qa/sql/security_fixture_v5.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/receipts_v5_staging.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/test_security_v5.sql
+      - name: Restaurar respaldo cifrado en PostgreSQL efímero
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          bash qa/backup/restore_smoke.sh
 
   browser-local:
     runs-on: ubuntu-24.04
