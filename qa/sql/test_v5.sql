@@ -78,3 +78,21 @@ BEGIN
  IF NOT caught THEN RAISE EXCEPTION 'FAIL: doble liquidación'; END IF;
  RAISE NOTICE 'SQL delivery: rutas, tarifa, snapshot, reasignación, recepción idempotente y liquidación aprobados';
 END $delivery$;
+
+DO $batch$
+DECLARE r jsonb; caught boolean; st jsonb;
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+ UPDATE public.keiko_app_state SET payload=jsonb_set(payload,'{orders}',payload->'orders'||'[
+ {"id":"batch-a","branchId":"central","origin":"delivery","status":"delivered","deliveryStatus":"delivered","driverId":"00000000-0000-4000-8000-000000000005","driverCurrency":"USD","driverFeeCents":200,"cashUsdCents":0,"receivedCents":0},
+ {"id":"batch-b","branchId":"central","origin":"delivery","status":"delivered","deliveryStatus":"delivered","driverId":"00000000-0000-4000-8000-000000000005","driverCurrency":"USD","driverFeeCents":300,"cashUsdCents":1000,"receivedCents":0}]'::jsonb) WHERE id='primary';
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_settle_batch_v5','{"orderIds":["batch-a","batch-b"],"driverId":"00000000-0000-4000-8000-000000000005","currency":"USD","method":"Zinli"}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: grupo con deuda'; END IF;
+ SELECT payload INTO st FROM public.keiko_app_state WHERE id='primary';
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(st->'orders') o WHERE o->>'id'='batch-a' AND o->>'settled'='true') THEN RAISE EXCEPTION 'FAIL: liquidación parcial no atómica'; END IF;
+ UPDATE public.keiko_app_state SET payload=jsonb_set(payload,'{orders}',(SELECT jsonb_agg(CASE WHEN o->>'id'='batch-b' THEN o||'{"receivedCents":1000}'::jsonb ELSE o END) FROM jsonb_array_elements(payload->'orders') o)) WHERE id='primary';
+ r:=public.keiko_operate('delivery_settle_batch_v5','{"orderIds":["batch-a","batch-b"],"driverId":"00000000-0000-4000-8000-000000000005","currency":"USD","method":"Zinli"}',gen_random_uuid());
+ IF jsonb_array_length(r#>'{result,orders}')<>2 THEN RAISE EXCEPTION 'FAIL: liquidación agrupada'; END IF;
+ RAISE NOTICE 'SQL grupo: liquidación atómica y rollback aprobados';
+END $batch$;
