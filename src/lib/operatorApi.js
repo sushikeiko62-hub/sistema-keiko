@@ -4,7 +4,7 @@ import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
 
 export async function executeOperation(action, data = {}, requestId = crypto.randomUUID(), client = supabase) {
   if (!client) throw Error('Supabase no configurado.');
-  const rpcName = ['employee_register','attendance_mark','employee_purchase','payroll_run'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
+  const rpcName = ['employee_register','attendance_mark','employee_purchase','payroll_run','payroll_run_v5'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
   const { data: result, error } = await client.rpc(rpcName, {
     p_action: action, p_data: data, p_request_id: requestId
   });
