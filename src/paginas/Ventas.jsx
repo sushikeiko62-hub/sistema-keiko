@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
-import { describePayments, isBsMethod, money, moneyBs, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
+import { describePayments, isBsMethod, money, moneyBs, orderSubtotal, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
@@ -78,7 +78,7 @@ function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
 }
 
 export default function Sales() {
-  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { db, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
   const [query, setQuery] = useState('');
@@ -86,6 +86,8 @@ export default function Sales() {
   const [msg, setMsg] = useState('');
   const [edit, setEdit] = useState(false);
   const [cancelPending,setCancelPending]=useState(null);
+  const [discount,setDiscount]=useState('0');
+  const [discountPending,setDiscountPending]=useState(null);
   const [category, setCategory] = useState('Todos');
   const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
   const [sonidoMesaActivo,setSonidoMesaActivo] = useState(false);
@@ -133,7 +135,7 @@ export default function Sales() {
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
     setMsg('');
-    setEdit(false);
+    setEdit(false);setDiscount('0');setDiscountPending(null);
   }, [selected]);
 
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
@@ -153,7 +155,7 @@ export default function Sales() {
 
   const pay = async () => {
     if (!current) return;
-    const built = buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
+    const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
       return;
@@ -295,6 +297,7 @@ export default function Sales() {
                     {outdatedRate && <span className="rate-warning"> · Advertencia: revisar vigencia</span>}
                   </div>
 
+                  <div className="notice compact"><label>Descuento autorizado (%)<input type="number" min="0" max="100" step="1" value={discount} onChange={e=>setDiscount(e.target.value)}/></label><button className="btn muted" disabled={!cloudConfigured||discount===''||!Number.isInteger(Number(discount))||Number(discount)<0||Number(discount)>100} onClick={()=>setDiscountPending({id:current.id,version:current.version||0,percent:Number(discount)})}>Solicitar autorización</button><p>Subtotal: {money(orderSubtotal(current))} · Descuento vigente: {Number(current.discountPercent||0)}% · Total: {money(totalCurrent)}</p></div>
                   <div className="payment-builder">
                     <div className="panel-header lower">
                       <h2>Pago del cliente</h2>
@@ -356,7 +359,7 @@ export default function Sales() {
                     </div>
                   </div>
 
-                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
+                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
                     Confirmar pago · {money(orderTotal(current))}
                   </button>
                   <div className="row">
@@ -385,6 +388,7 @@ export default function Sales() {
             </div>
           )}
 
+          {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
           {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
             if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por el dueño');
             else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
