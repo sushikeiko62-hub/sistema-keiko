@@ -24,7 +24,9 @@ RESET ROLE;
 SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claim.sub','',true);
 DO $$ BEGIN
- IF (SELECT count(*) FROM storage.objects WHERE bucket_id='keiko-expense-receipts')<>0 THEN RAISE EXCEPTION 'FAIL: anónimo accede comprobantes'; END IF;
+ BEGIN
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id='keiko-expense-receipts')<>0 THEN RAISE EXCEPTION 'FAIL: anónimo accede comprobantes'; END IF;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 ROLLBACK;
 DO $$ BEGIN RAISE NOTICE 'RLS: dueño, cajera, perfil inactivo y anónimo verificados'; END $$;
