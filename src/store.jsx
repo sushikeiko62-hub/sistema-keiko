@@ -31,7 +31,8 @@ export const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 export const moneyBs = (n) => `${Number(n || 0).toFixed(2)} Bs`;
 
 // TOTAL DEL PEDIDO: suma precio por cantidad de cada producto.
-export const orderTotal = (o) => o.items.reduce((s, i) => s + i.price * i.qty, 0);
+export const orderSubtotal = (o) => Math.round(o.items.reduce((s, i) => s + i.price * i.qty, 0)*100)/100;
+export const orderTotal = (o) => {const sub=Math.round(orderSubtotal(o)*100),p=Number(o.discountPercent||0);return (sub-(Number.isInteger(p)&&p>=0&&p<=100?Math.round(sub*p/100):0))/100;};
 
 // MÉTODOS EN BOLÍVARES: estos se convierten usando la tasa BCV configurada.
 export const isBsMethod = (method) => ['Punto de venta', 'Pago móvil', 'Transferencia', 'Efectivo Bs'].includes(method);
@@ -366,6 +367,10 @@ export function AppProvider({ children }) {
     await fetchCloud();
     return true;
   };
+  const discountWithManager = async (email,password,orderId,percent,version) => {
+    await executeWithManager(email,password,'set_discount_v5',{orderId,percent,version,branchId:db.settings.activeBranchId});
+    await fetchCloud();return true;
+  };
   const user = db.users.find(u => u.id === userId && u.active) || null;
 
   // Cuentas reales: el correo y la contraseña se validan en Supabase Auth.
@@ -471,7 +476,7 @@ export function AppProvider({ children }) {
       return 'No hay tasa BCV verificada. Conéctate a internet y actualízala antes de cobrar en bolívares.';
     }
 
-    if (!payments.length) return 'Debes agregar al menos una forma de pago.';
+    if (!payments.length && !(order.discountPercent===100 && order.discountAuthorizedBy && orderTotal(order)===0)) return 'Debes agregar al menos una forma de pago.';
 
     const paymentTotalUsd = payments.reduce((s, p) => s + Number(p.amountUsd || 0), 0);
     if (payments.some(p => !Number.isFinite(Number(p.amountUsd)) || Number(p.amountUsd) <= 0)) {
@@ -560,7 +565,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
