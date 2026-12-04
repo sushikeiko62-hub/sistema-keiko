@@ -263,9 +263,31 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (!cloudConfigured || !cloudState.ready) return;
     let active = true;
+    let polling = false;
     const poll = async () => {
-      if (!cloudReadyRef.current || !cloudOwnerRef.current) return;
+      if (polling || !cloudReadyRef.current || !cloudOwnerRef.current) return;
+      polling = true;
       try {
+        const previous = cloudOwnerRef.current;
+        if (previous.role !== 'owner') {
+          const {data:profile,error} = await supabase.from('profiles')
+            .select('id,full_name,username,role,permissions,active,branch_id').eq('id',previous.id).maybeSingle();
+          if (!active || !cloudReadyRef.current || cloudOwnerRef.current?.id !== previous.id) return;
+          if (error) throw error;
+          if (!profile?.active) {
+            cloudReadyRef.current = false;
+            cloudOwnerRef.current = null;
+            cloudProfilesRef.current = [];
+            setUserId(null);
+            await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+            setCloudState({loading:false,ready:false,error:'Cuenta inactiva. Contacta al dueño.'});
+            return;
+          }
+          if (JSON.stringify(profile)!==JSON.stringify(previous)) {
+            await fetchCloud();
+            return;
+          }
+        }
         const snapshot = await readCloudState(cloudOwnerRef.current);
         if (!active || snapshot.revision === cloudRevisionRef.current) return;
         // La cola evita sustituir un cambio que aún está siendo guardado.
@@ -274,7 +296,17 @@ export function AppProvider({ children }) {
         cloudRevisionRef.current = snapshot.revision;
         cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
         setDb(cloudDbRef.current);
-      } catch (error) { if (active) setCloudState(s => ({ ...s, error: error.message })); }
+      } catch (error) {
+        if (active) {
+          // Ante un fallo de autorización o sesión, no conservar pantallas abiertas.
+          if (['42501','PGRST301','PGRST116'].includes(error.code) || /perfil activo|perfil inactivo|sesión inválida|inicia sesión|jwt/i.test(error.message||'')) {
+            cloudReadyRef.current=false;cloudOwnerRef.current=null;cloudProfilesRef.current=[];
+            setUserId(null);
+            await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+            setCloudState({loading:false,ready:false,error:'Acceso revocado. Contacta al dueño.'});
+          } else setCloudState(s=>({...s,error:error.message}));
+        }
+      } finally { polling=false; }
     };
     const timer = setInterval(poll, 3500);
     const onFocus = () => { poll(); };
