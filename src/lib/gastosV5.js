@@ -27,6 +27,14 @@ export function crearGasto(state,input,actor,{id,at,paymentId}){
  const record=registrarGasto({...input,id,at},actor);
  record.payments=[];
  if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id});}
+ if(input.inventoryReceipt){
+  const {ingredientId,quantity}=input.inventoryReceipt;
+  const ingredient=(next.ingredients||[]).find(i=>i.id===ingredientId);
+  check(ingredient&&Number.isFinite(quantity)&&quantity>0&&quantity<=1e8,'Entrada de inventario inválida');
+  check(Number.isFinite(Number(ingredient.stock||0)),'Stock inválido');
+  ingredient.stock=Number((Number(ingredient.stock||0)+quantity).toFixed(4));
+  next.stockMovements??=[];next.stockMovements.unshift({id:'expense-stock-'+id,ingredientId,qty:quantity,type:'entrada',reason:'Compra '+id,expenseId:id,branchId:record.branchId,at,by:actor.id});
+ }
  next.expenses.push(record);return next;
 }
 export function pagarGasto(state,{expenseId,amount,method,id,at},actor){
