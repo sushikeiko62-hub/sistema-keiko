@@ -99,13 +99,14 @@ export function configurarRemuneracion(employee,config,actor){
  requireThat(['salary','delivery'].includes(config.mode),'Modalidad inválida');
  if(config.mode==='delivery')return {...employee,payMode:'delivery',salaryCents:null,payPeriodDays:null,payCurrency:null};
  const salaryCents=cents(config.salaryCents);
- currency(config.currency);
- requireThat(Number.isInteger(config.periodDays)&&config.periodDays>=1&&config.periodDays<=366,'Periodo salarial inválido');
- return {...employee,payMode:'salary',salaryCents,payPeriodDays:config.periodDays,payCurrency:config.currency};
+ requireThat(config.currency==='VES'&&config.periodDays===7,'El salario de Keiko es semanal y en bolívares');
+ const scheduledDays=config.scheduledDays??7;
+ requireThat(Number.isInteger(scheduledDays)&&scheduledDays>=1&&scheduledDays<=7,'Días programados de la semana inválidos');
+ return {...employee,payMode:'salary',salaryCents,payPeriodDays:7,payScheduledDays:scheduledDays,payCurrency:'VES'};
 }
 export function calcularNominaEmpleado(employee,{consumos=0,adelantos=0,diasFaltados=0}={}){
  requireThat(employee?.payMode==='salary','El repartidor se liquida por entregas, no por salario');
- return {...calcularNomina({salario:employee.salaryCents,consumos,adelantos,diasProgramados:employee.payPeriodDays,diasFaltados}),currency:employee.payCurrency};
+ return {...calcularNomina({salario:employee.salaryCents,consumos,adelantos,diasProgramados:employee.payScheduledDays??employee.payPeriodDays,diasFaltados}),currency:employee.payCurrency};
 }
 /** Los importes de la carrera y del recargo al cliente son independientes.
  * El recargo se acuerda y registra en ventas ANTES de cobrar el pedido.
