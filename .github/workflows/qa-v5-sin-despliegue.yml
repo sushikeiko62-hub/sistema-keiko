@@ -1,0 +1,22 @@
+name: Pruebas V5 sin despliegue
+on:
+  push:
+    branches:
+      - feature/ventas-autorizaciones-descuentos-qa
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias (sin despliegue)
+        run: npm install --no-audit --no-fund
+      - name: Pruebas automatizadas
+        run: npm test
+      - name: Compilar Vite (no publicar)
+        run: npm run build
