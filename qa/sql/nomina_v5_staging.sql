@@ -1,6 +1,10 @@
--- BORRADOR DE STAGING. No ejecutar en producción. Revisión de función vigente y pruebas SQL obligatorias.
+-- BORRADOR STAGING. No aplicar en producción. Flujo de nómina anterior, pendiente unificación con nueva nómina de dueño.
 CREATE OR REPLACE FUNCTION public.keiko_employee_operate(p_action text, p_data jsonb, p_request_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 DECLARE
  u uuid := (SELECT auth.uid()); prof public.profiles%ROWTYPE;
  st jsonb; rev bigint; branch text; v_employee jsonb; v_out jsonb;
@@ -83,7 +87,15 @@ BEGIN
      v_discount:=round(v_discount,2);
      v_consumption:=v_discount;
      IF p_action='payroll_run_v5' THEN
-       IF coalesce(p_data->>'scheduledDays','') !~ '^[0-9]{1,3} RAISE EXCEPTION 'Descuentos superiores al salario'; END IF;
+       IF coalesce(p_data->>'scheduledDays','') !~ '^[0-9]{1,3}$' OR coalesce(p_data->>'absentDays','') !~ '^[0-9]{1,3}$' THEN RAISE EXCEPTION 'Días inválidos'; END IF;
+       v_scheduled:=(p_data->>'scheduledDays')::integer; v_absent:=(p_data->>'absentDays')::integer;
+       IF v_scheduled<1 OR v_scheduled>7 OR v_absent>v_scheduled THEN RAISE EXCEPTION 'Días fuera de la semana'; END IF;
+       v_reason:=btrim(coalesce(p_data->>'absenceReason',''));
+       IF v_absent>0 AND (prof.role<>'owner' OR length(v_reason)<3 OR length(v_reason)>500) THEN RAISE EXCEPTION 'Las faltas requieren confirmación del dueño y motivo'; END IF;
+       v_absence:=round(v_salary*v_absent/v_scheduled,2);
+       v_discount:=v_discount+v_absence;
+     END IF;
+     IF v_discount>v_salary THEN RAISE EXCEPTION 'Descuentos superiores al salario'; END IF;
      v_out:=jsonb_build_object('id',gen_random_uuid()::text,'employeeId',v_id,'period',v_period,'at',v_now,
        'salaryBs',v_salary,'deductionBs',v_discount,'consumptionDeductionBs',v_consumption,'absenceDeductionBs',v_absence,'scheduledDays',v_scheduled,'absentDays',v_absent,'absenceReason',v_reason,'netBs',v_salary-v_discount,'purchaseIds',v_rows,'rate',v_rate,'by',u::text,'branchId',branch);
      st:=jsonb_set(st,'{payroll}',jsonb_build_array(v_out)||coalesce(st->'payroll','[]'::jsonb),true);
@@ -95,36 +107,4 @@ BEGIN
  v_result:=jsonb_build_object('revision',rev,'result',v_out);
  INSERT INTO keiko_private.operation_receipts(request_id,actor_id,action,result) VALUES(p_request_id,u,p_action,v_result);
  RETURN v_result;
-END $$; OR coalesce(p_data->>'absentDays','') !~ '^[0-9]{1,3} RAISE EXCEPTION 'Descuentos superiores al salario'; END IF;
-     v_out:=jsonb_build_object('id',gen_random_uuid()::text,'employeeId',v_id,'period',v_period,'at',v_now,
-       'salaryBs',v_salary,'deductionBs',v_discount,'netBs',v_salary-v_discount,'purchaseIds',v_rows,'rate',v_rate,'by',u::text,'branchId',branch);
-     st:=jsonb_set(st,'{payroll}',jsonb_build_array(v_out)||coalesce(st->'payroll','[]'::jsonb),true);
-     st:=jsonb_set(st,'{employeePurchases}',coalesce((SELECT jsonb_agg(CASE WHEN p->>'id' IN (SELECT value FROM jsonb_array_elements_text(v_rows))
-       THEN jsonb_set(p,'{status}','"deducted"'::jsonb,true) ELSE p END) FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]'::jsonb)) p),'[]'::jsonb),true);
-   END IF;
- ELSE RAISE EXCEPTION 'Operación de personal desconocida'; END IF;
- UPDATE public.keiko_app_state SET payload=st,revision=revision+1,updated_at=now(),updated_by=u WHERE id='primary' RETURNING revision INTO rev;
- v_result:=jsonb_build_object('revision',rev,'result',v_out);
- INSERT INTO keiko_private.operation_receipts(request_id,actor_id,action,result) VALUES(p_request_id,u,p_action,v_result);
- RETURN v_result;
-END $$; THEN RAISE EXCEPTION 'Días inválidos'; END IF;
-       v_scheduled:=(p_data->>'scheduledDays')::integer; v_absent:=(p_data->>'absentDays')::integer;
-       IF v_scheduled<1 OR v_scheduled>7 OR v_absent>v_scheduled THEN RAISE EXCEPTION 'Días fuera del periodo'; END IF;
-       v_reason:=btrim(coalesce(p_data->>'absenceReason',''));
-       IF v_absent>0 AND (prof.role<>'owner' OR length(v_reason)<3 OR length(v_reason)>500) THEN RAISE EXCEPTION 'Las faltas requieren confirmación del dueño y motivo'; END IF;
-       v_absence:=round(v_salary*v_absent/v_scheduled,2);
-       v_discount:=v_discount+v_absence;
-     END IF;
-     IF v_discount>v_salary THEN RAISE EXCEPTION 'Descuentos superiores al salario'; END IF;
-     v_out:=jsonb_build_object('id',gen_random_uuid()::text,'employeeId',v_id,'period',v_period,'at',v_now,
-       'salaryBs',v_salary,'deductionBs',v_discount,'netBs',v_salary-v_discount,'purchaseIds',v_rows,'rate',v_rate,'by',u::text,'branchId',branch);
-     st:=jsonb_set(st,'{payroll}',jsonb_build_array(v_out)||coalesce(st->'payroll','[]'::jsonb),true);
-     st:=jsonb_set(st,'{employeePurchases}',coalesce((SELECT jsonb_agg(CASE WHEN p->>'id' IN (SELECT value FROM jsonb_array_elements_text(v_rows))
-       THEN jsonb_set(p,'{status}','"deducted"'::jsonb,true) ELSE p END) FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]'::jsonb)) p),'[]'::jsonb),true);
-   END IF;
- ELSE RAISE EXCEPTION 'Operación de personal desconocida'; END IF;
- UPDATE public.keiko_app_state SET payload=st,revision=revision+1,updated_at=now(),updated_by=u WHERE id='primary' RETURNING revision INTO rev;
- v_result:=jsonb_build_object('revision',rev,'result',v_out);
- INSERT INTO keiko_private.operation_receipts(request_id,actor_id,action,result) VALUES(p_request_id,u,p_action,v_result);
- RETURN v_result;
-END $$;
+END $function$;
