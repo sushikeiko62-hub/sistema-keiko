@@ -13,6 +13,7 @@ DECLARE
  v_usd numeric; v_rate numeric; v_paid numeric; v_over numeric; v_applied numeric; v_change numeric;
  v_expected_bs numeric; v_expected_usd numeric; v_counted_bs numeric; v_counted_usd numeric;
  v_cost numeric:=0; v_require jsonb:='{}'::jsonb; v_found boolean; v_now text := to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+ v_due numeric; v_received numeric; v_fee numeric; v_currency text; v_method text; v_collect boolean; v_driver uuid;
  v_count int; v_type text; v_reason text; v_branch text; v_driver_id text; v_trip_order_id text; v_price numeric; v_payment jsonb; v_rec record;
 BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'Inicia sesión' USING ERRCODE='42501'; END IF;
@@ -28,13 +29,17 @@ BEGIN
  v_key:=CASE
    WHEN p_action IN ('open_shift','cash_move','close_shift') THEN 'caja'
    WHEN p_action IN ('create_order','edit_order','pay_order','set_discount_v5') THEN 'ventas'
+   WHEN p_action IN ('delivery_quote_v5','delivery_receive_v5') THEN 'ventas'
+   WHEN p_action IN ('delivery_assign_v5','delivery_reassign_v5','delivery_settle_v5') THEN 'delivery'
+   WHEN p_action='delivery_status_v5' THEN 'mis-delivery'
    WHEN p_action='cancel_order' THEN 'ventas'
    WHEN p_action='order_status' THEN CASE WHEN p_data->>'status' IN ('preparing','ready') THEN 'cocina' ELSE 'ventas' END
    WHEN p_action IN ('stock_move','new_ingredient','stock_close') THEN 'sucursal'
    WHEN p_action IN ('assign_trip','trip_delivered','extra_trip') THEN 'delivery'
    ELSE NULL END;
  IF v_key IS NULL THEN RAISE EXCEPTION 'Operación no admitida' USING ERRCODE='22023'; END IF;
- IF prof.role<>'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? v_key)
+ IF prof.role='delivery' AND p_action<>'delivery_status_v5' THEN RAISE EXCEPTION 'Acción no disponible para repartidor' USING ERRCODE='42501'; END IF;
+ IF prof.role<>'owner' AND NOT (p_action='delivery_status_v5' AND prof.role='delivery') AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? v_key)
     THEN RAISE EXCEPTION 'Sin permiso para esta operación' USING ERRCODE='42501'; END IF;
  IF prof.role='kitchen' AND p_action<>'order_status' THEN RAISE EXCEPTION 'Acción exclusiva de cocina' USING ERRCODE='42501'; END IF;
  IF p_action='cancel_order' AND prof.role <> 'owner' THEN RAISE EXCEPTION 'Anulación requiere verificación del dueño' USING ERRCODE='42501'; END IF;
@@ -116,7 +121,7 @@ BEGIN
      IF v_type NOT IN ('local','delivery','mesa') THEN RAISE EXCEPTION 'Origen de pedido inválido'; END IF;
      outrow:=jsonb_build_object('id',gen_random_uuid()::text,'items',v_rows,'origin',v_type,
        'tableId',p_data->>'tableId','customer',left(coalesce(p_data->>'customer',''),100),
-       'address',left(coalesce(p_data->>'address',''),300),'status','pending',
+       'address',left(coalesce(p_data->>'address',''),300),'phone',left(coalesce(p_data->>'phone',''),40),'status','pending',
        'createdAt',v_now,'version',1,'branchId',b);
      data:=jsonb_set(data,'{orders}',jsonb_build_array(outrow)||coalesce(data->'orders','[]'::jsonb),true);
    ELSE
@@ -163,7 +168,7 @@ BEGIN
       END LOOP;
    END LOOP;
    IF coalesce((v_order->>'discountPercent')::numeric,0)>0 AND (v_order->'discountItems' IS DISTINCT FROM v_order->'items' OR coalesce(v_order->>'discountAuthorizedBy','')='') THEN RAISE EXCEPTION 'El descuento debe volver a autorizarse'; END IF;
-   v_usd:=round(v_usd,2);v_usd:=v_usd-round(v_usd*coalesce((v_order->>'discountPercent')::numeric,0)/100,2);v_rate:=nullif(data #>> '{settings,bsPerUsd}','')::numeric;
+   v_usd:=round(v_usd,2);v_usd:=v_usd-round(v_usd*coalesce((v_order->>'discountPercent')::numeric,0)/100,2)+coalesce((v_order->>'customerFeeCents')::numeric,0)/100;v_rate:=nullif(data #>> '{settings,bsPerUsd}','')::numeric;
    IF jsonb_typeof(p_data->'payments')<>'array' OR (jsonb_array_length(p_data->'payments')<1 AND v_usd<>0) OR (jsonb_array_length(p_data->'payments')>0 AND v_usd=0) OR jsonb_array_length(p_data->'payments')>8
      THEN RAISE EXCEPTION 'Pagos inválidos'; END IF;
    v_paid:=0;v_rows:='[]'::jsonb;
@@ -222,8 +227,15 @@ BEGIN
      data:=jsonb_set(data,'{stockMovements}',jsonb_build_array(jsonb_build_object('id',gen_random_uuid()::text,
        'at',v_now,'ingredientId',v_id,'qty',-v_qty,'reason','Venta # '||right(p_data->>'orderId',6),'type','venta','by',u::text,'branchId',b))||coalesce(data->'stockMovements','[]'::jsonb),true);
    END LOOP;
+   v_collect:=v_order->>'origin'='delivery' AND coalesce(p_data->>'collectUsdOnDelivery','false')='true';
+   v_due:=0;
+   IF v_collect THEN
+     SELECT coalesce(sum((p->>'cashImpactUsd')::numeric),0) INTO v_due FROM jsonb_array_elements(v_payment) p;
+     IF v_due<=0 THEN RAISE EXCEPTION 'No hay dólares físicos por cobrar'; END IF;
+     SELECT jsonb_agg(CASE WHEN p->>'method'='Efectivo USD' THEN p||jsonb_build_object('cashImpactUsd',0,'collectOnDelivery',true) ELSE p END) INTO v_payment FROM jsonb_array_elements(v_payment) p;
+   END IF;
    v_id:=p_data->>'orderId';
-   outrow:=v_order||jsonb_build_object('status','approved','paidAt',v_now,'payments',v_payment,
+   outrow:=v_order||jsonb_build_object('cashUsdCents',round(v_due*100),'receivedCents',0,'status','approved','paidAt',v_now,'payments',v_payment,
       'payMethod',case when jsonb_array_length(v_payment)=0 then 'Cortesía autorizada' when jsonb_array_length(v_payment)>1 then 'Mixto' else v_payment->0->>'method' end,
       'estimatedRecipeCostUsd',round(v_cost,2),'estimatedGrossMarginUsd',round(v_usd-v_cost,2),'cashierId',u::text,
       'version',coalesce((v_order->>'version')::int,0)+1,
@@ -235,6 +247,7 @@ BEGIN
    SELECT o INTO v_order FROM jsonb_array_elements(coalesce(data->'orders','[]'::jsonb)) o
       WHERE o->>'id'=v_id AND coalesce(o->>'branchId','central')=b LIMIT 1;
    IF v_order IS NULL THEN RAISE EXCEPTION 'Pedido de otra sucursal o inexistente'; END IF;
+   IF v_type='delivered' AND coalesce(v_order->>'driverId','')<>'' THEN RAISE EXCEPTION 'Entrega reservada al repartidor asignado'; END IF;
    IF v_type='delivered' AND EXISTS (
       SELECT 1 FROM jsonb_array_elements(coalesce(data->'trips','[]'::jsonb)) trip,
            jsonb_array_elements_text(coalesce(trip->'orderIds','[]'::jsonb)) trip_order
@@ -280,6 +293,68 @@ BEGIN
    END LOOP;
    outrow:=jsonb_build_object('id',gen_random_uuid()::text,'at',v_now,'branchId',b,'by',u::text,'stocks',v_rows);
    data:=jsonb_set(data,'{inventoryClosings}',jsonb_build_array(outrow)||coalesce(data->'inventoryClosings','[]'::jsonb),true);
+
+ ELSIF p_action IN ('delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5') THEN
+   v_id:=p_data->>'orderId';
+   SELECT o INTO v_order FROM jsonb_array_elements(coalesce(data->'orders','[]'::jsonb)) o
+     WHERE o->>'id'=v_id AND o->>'origin'='delivery' AND coalesce(o->>'branchId','central')=b LIMIT 1;
+   IF v_order IS NULL THEN RAISE EXCEPTION 'Pedido delivery inexistente'; END IF;
+   IF p_action='delivery_quote_v5' THEN
+     IF v_order->>'status'<>'pending' THEN RAISE EXCEPTION 'El recargo debe acordarse antes del pago'; END IF;
+     v_type:=p_data->>'route'; v_reason:=btrim(coalesce(p_data->>'reason',''));
+     IF v_type IS NULL OR v_type NOT IN ('normal','extended') OR coalesce(p_data->>'feeCents','') !~ '^[0-9]{1,9}$' THEN RAISE EXCEPTION 'Recargo inválido'; END IF;
+     v_fee:=(p_data->>'feeCents')::numeric;
+     IF (v_type='normal' AND v_fee<>0) OR (v_type='extended' AND length(v_reason)<3) THEN RAISE EXCEPTION 'Solo rutas extendidas justificadas pueden tener recargo'; END IF;
+     outrow:=v_order||jsonb_build_object('route',v_type,'customerFeeCents',v_fee,'routeReason',v_reason,'routeQuotedBy',u::text,'version',coalesce((v_order->>'version')::int,0)+1);
+   ELSIF p_action IN ('delivery_assign_v5','delivery_reassign_v5') THEN
+     IF v_order->>'status'<>'ready' OR coalesce(v_order->>'deliveryStatus','')='delivered' THEN RAISE EXCEPTION 'Pedido no reasignable'; END IF;
+     IF EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(data->'trips','[]'::jsonb)) t,jsonb_array_elements_text(coalesce(t->'orderIds','[]'::jsonb)) oi WHERE oi=v_id) THEN RAISE EXCEPTION 'Pedido de viaje anterior: revisar legado'; END IF;
+     IF p_action='delivery_assign_v5' AND coalesce(v_order->>'driverId','')<>'' THEN RAISE EXCEPTION 'Ya asignado'; END IF;
+     IF p_action='delivery_reassign_v5' AND (coalesce(v_order->>'driverId','')='' OR (prof.role<>'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? 'delivery_reassign'))) THEN RAISE EXCEPTION 'Reasignación no autorizada'; END IF;
+     v_driver:=(p_data->>'driverId')::uuid;
+     IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.id=v_driver AND p.active AND p.role='delivery' AND coalesce(p.branch_id,'central')=b) THEN RAISE EXCEPTION 'Repartidor no disponible'; END IF;
+     v_currency:=p_data->>'currency';
+     IF v_currency IS NULL OR v_currency NOT IN ('USD','VES') OR coalesce(p_data->>'feeCents','') !~ '^[0-9]{1,9}$' OR (p_data->>'feeCents')::numeric<=0 THEN RAISE EXCEPTION 'Tarifa inválida'; END IF;
+     v_fee:=(p_data->>'feeCents')::numeric;
+     outrow:=v_order||jsonb_build_object('driverId',v_driver::text,'driverFeeCents',v_fee,'driverCurrency',v_currency,'deliveryStatus','assigned','assignedBy',u::text,'assignedAt',v_now,'version',coalesce((v_order->>'version')::int,0)+1);
+     IF p_action='delivery_reassign_v5' THEN
+       outrow:=outrow||jsonb_build_object('reassignments',coalesce(v_order->'reassignments','[]'::jsonb)||jsonb_build_array(jsonb_build_object('from',v_order->>'driverId','to',v_driver::text,'by',u::text,'at',v_now,'previousFeeCents',v_order->'driverFeeCents')));
+     END IF;
+   ELSIF p_action='delivery_status_v5' THEN
+     IF prof.role<>'delivery' OR v_order->>'driverId' IS DISTINCT FROM u::text OR v_order->>'status'<>'ready' THEN RAISE EXCEPTION 'Pedido no asignado a este repartidor' USING ERRCODE='42501'; END IF;
+     v_type:=p_data->>'status';
+     IF NOT ((v_order->>'deliveryStatus'='assigned' AND v_type='on_way') OR (v_order->>'deliveryStatus' IN ('assigned','on_way') AND v_type='delivered')) THEN RAISE EXCEPTION 'Cambio de estado inválido'; END IF;
+     outrow:=v_order||jsonb_build_object('deliveryStatus',v_type,'version',coalesce((v_order->>'version')::int,0)+1);
+     IF v_type='delivered' THEN outrow:=outrow||jsonb_build_object('status','delivered','deliveredAt',v_now,'deliveredBy',u::text); END IF;
+   ELSIF p_action='delivery_receive_v5' THEN
+     IF v_order->>'deliveryStatus'<>'delivered' OR v_order->>'status'<>'delivered' THEN RAISE EXCEPTION 'Entrega no confirmada'; END IF;
+     v_due:=coalesce((v_order->>'cashUsdCents')::numeric,0);v_received:=coalesce((v_order->>'receivedCents')::numeric,0);
+     IF coalesce(p_data->>'amountCents','') !~ '^[0-9]{1,9}$' OR (p_data->>'amountCents')::numeric<=0 OR (p_data->>'amountCents')::numeric>v_due-v_received THEN RAISE EXCEPTION 'Monto excede saldo pendiente'; END IF;
+     v_qty:=(p_data->>'amountCents')::numeric;
+     SELECT s INTO v_session FROM jsonb_array_elements(coalesce(data->'sessions','[]'::jsonb)) s WHERE coalesce(s->>'branchId','central')=b AND s->>'closedAt' IS NULL AND s->>'openedBy'=u::text LIMIT 1;
+     IF v_session IS NULL THEN RAISE EXCEPTION 'Abre tu caja para recibir divisas'; END IF;
+     v_session:=jsonb_set(v_session,'{movements}',coalesce(v_session->'movements','[]'::jsonb)||jsonb_build_array(jsonb_build_object('id',gen_random_uuid()::text,'date',v_now,'type','in','currency','USD','amount',v_qty/100,'reason','Recepción delivery '||v_id,'orderId',v_id,'by',u::text)),true);
+     data:=jsonb_set(data,'{sessions}',(SELECT jsonb_agg(CASE WHEN s->>'id'=v_session->>'id' THEN v_session ELSE s END) FROM jsonb_array_elements(data->'sessions') s),true);
+     outrow:=v_order||jsonb_build_object('receivedCents',v_received+v_qty,'receivedBy',u::text,'receivedAt',v_now);
+   ELSE
+     IF prof.role<>'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? 'delivery_settle') THEN RAISE EXCEPTION 'Liquidación no autorizada'; END IF;
+     IF v_order->>'deliveryStatus'<>'delivered' OR v_order->>'status'<>'delivered' OR coalesce(v_order->>'settled','false')='true' OR coalesce((v_order->>'cashUsdCents')::numeric,0)<>coalesce((v_order->>'receivedCents')::numeric,0) THEN RAISE EXCEPTION 'Carrera pendiente o ya liquidada'; END IF;
+     v_fee:=coalesce((v_order->>'driverFeeCents')::numeric,0);v_currency:=v_order->>'driverCurrency';v_method:=p_data->>'method';
+     IF v_fee<=0 OR NOT coalesce((v_currency='USD' AND v_method IN ('Efectivo USD','Zelle','Zinli')) OR (v_currency='VES' AND v_method IN ('Efectivo Bs','Pago móvil','Transferencia','Punto de venta')),false) THEN RAISE EXCEPTION 'Forma de pago inválida'; END IF;
+     IF v_method IN ('Efectivo USD','Efectivo Bs') THEN
+       SELECT s INTO v_session FROM jsonb_array_elements(coalesce(data->'sessions','[]'::jsonb)) s WHERE coalesce(s->>'branchId','central')=b AND s->>'closedAt' IS NULL LIMIT 1;
+       IF v_session IS NULL THEN RAISE EXCEPTION 'Caja abierta requerida'; END IF;
+       v_type:=CASE WHEN v_currency='USD' THEN 'USD' ELSE 'Bs' END;
+       SELECT coalesce(sum((p->>CASE WHEN v_type='USD' THEN 'cashImpactUsd' ELSE 'cashImpactBs' END)::numeric),0) INTO v_paid FROM jsonb_array_elements(data->'orders') o,jsonb_array_elements(coalesce(o->'payments','[]'::jsonb)) p WHERE o->>'branchId'=b AND o->>'paidAt'>=v_session->>'openedAt';
+       SELECT coalesce(sum((CASE WHEN m->>'type'='in' THEN 1 ELSE -1 END)*(m->>'amount')::numeric),0) INTO v_over FROM jsonb_array_elements(coalesce(v_session->'movements','[]'::jsonb)) m WHERE m->>'currency'=v_type;
+       v_expected_usd:=coalesce((v_session->>CASE WHEN v_type='USD' THEN 'openingUsd' ELSE 'openingBs' END)::numeric,0)+v_paid+v_over;
+       IF v_expected_usd<v_fee/100 THEN RAISE EXCEPTION 'Efectivo insuficiente'; END IF;
+       v_session:=jsonb_set(v_session,'{movements}',coalesce(v_session->'movements','[]'::jsonb)||jsonb_build_array(jsonb_build_object('id',gen_random_uuid()::text,'date',v_now,'type','out','currency',v_type,'amount',v_fee/100,'reason','Liquidación delivery '||v_id,'orderId',v_id,'by',u::text)),true);
+       data:=jsonb_set(data,'{sessions}',(SELECT jsonb_agg(CASE WHEN s->>'id'=v_session->>'id' THEN v_session ELSE s END) FROM jsonb_array_elements(data->'sessions') s),true);
+     END IF;
+     outrow:=v_order||jsonb_build_object('settled',true,'settledBy',u::text,'settledAt',v_now,'settledMethod',v_method);
+   END IF;
+   data:=jsonb_set(data,'{orders}',(SELECT jsonb_agg(CASE WHEN o->>'id'=v_id THEN outrow ELSE o END) FROM jsonb_array_elements(data->'orders') o),true);
 
  ELSIF p_action='assign_trip' THEN
    v_driver_id:=p_data->>'driverId';
