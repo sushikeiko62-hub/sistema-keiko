@@ -18,3 +18,11 @@ Diseño: tarea del servidor; exportación consistente de PostgreSQL (esquema/dat
 
 ## Estado
 No ejecutar migraciones contra producción ni fusionar main. Pruebas unitarias de dominio no equivalen a prueba integral de servidor ni de interfaz. El workflow V5 existente ejecuta npm test y npm run build, sin pasos de publicación. Se debe comprobar explícitamente su conclusión y los fallos de integración antes de aprobar.
+
+## Remuneración por empleado y tarifas de delivery (requisito 04-12)
+- El dueño elige modalidad de pago independiente del rol de acceso: salario por periodo (importe y número de días, elegidos por el dueño) o remuneración variable por entrega. Los repartidores de Keiko cobran por carrera, no un salario fijo en esta modalidad.
+- Para salario se guarda la configuración por empleado y una copia de la configuración al liquidar. No usar un periodo de días distinto sin cambio autorizado. Las faltas no remuneradas se descuentan según ese periodo.
+- En asignación de cada pedido, incluso dentro de un viaje múltiple, registrar tarifa del repartidor, moneda y tipo de ruta. El importe lo indica la persona autorizada según distancia; no hay tabla de km ni tarifas fijas aprobadas aún.
+- Ruta normal: recargo al cliente cero. Ruta larga/fuera de zona: posibilidad de recargo, con motivo y confirmación del cliente antes del cobro de la venta. No modificar silenciosamente una orden pagada al asignarla. Recargo al cliente y costo del repartidor son importes distintos; no descontar uno del otro al calcular remuneración.
+- En pantalla del repartidor mostrar tarifa acordada por pedido y estado de liquidación; contabilizar separadamente carreras habilitadas, bloqueadas por divisas pendientes y pagadas, por moneda. Reasignación conserva historial, no duplica comisión, y exige nueva confirmación si cambia la tarifa.
+- Los cálculos de dominio y 7 casos de prueba se encuentran en reglasV5.js y reglasV5.test.js. Pendiente conexión con perfiles Auth, persistencia de configuración y tarifas, ventas antes del pago, pantalla de asignación y liquidación transaccional. No aplicar los cambios a producción hasta que se validen con dos sesiones y pedidos ficticios.
