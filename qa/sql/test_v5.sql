@@ -30,3 +30,51 @@ BEGIN
  IF NOT caught THEN RAISE EXCEPTION 'FAIL: doble nómina'; END IF;
  RAISE NOTICE 'SQL V5: cortesía, Zinli, permisos, inventario, nómina y duplicados aprobados';
 END $test$;
+
+DO $delivery$
+DECLARE r jsonb; st jsonb; caught boolean; req uuid:=gen_random_uuid();
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_quote_v5','{"orderId":"delivery1","route":"normal","feeCents":200}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: recargo en ruta normal'; END IF;
+ PERFORM public.keiko_operate('delivery_quote_v5','{"orderId":"delivery1","route":"extended","feeCents":200,"reason":"Fuera de zona"}',gen_random_uuid());
+ r:=public.keiko_operate('pay_order','{"orderId":"delivery1","payments":[{"method":"Efectivo USD","amountEntered":12}],"collectUsdOnDelivery":true}',gen_random_uuid());
+ IF (r#>>'{result,cashUsdCents}')::numeric<>1200 OR (r#>>'{result,payments,0,cashImpactUsd}')::numeric<>0 THEN RAISE EXCEPTION 'FAIL: dólares en tránsito'; END IF;
+ -- Simular únicamente el estado de cocina en el fixture, no producción.
+ UPDATE public.keiko_app_state SET payload=jsonb_set(payload,'{orders}',(SELECT jsonb_agg(CASE WHEN o->>'id'='delivery1' THEN o||'{"status":"ready"}'::jsonb ELSE o END) FROM jsonb_array_elements(payload->'orders') o)) WHERE id='primary';
+ PERFORM public.keiko_operate('delivery_assign_v5','{"orderId":"delivery1","driverId":"00000000-0000-4000-8000-000000000004","feeCents":250,"currency":"USD"}',gen_random_uuid());
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_reassign_v5','{"orderId":"delivery1","driverId":"00000000-0000-4000-8000-000000000005","feeCents":250,"currency":"USD"}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: reasignación sin permiso'; END IF;
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+ PERFORM public.keiko_operate('delivery_reassign_v5','{"orderId":"delivery1","driverId":"00000000-0000-4000-8000-000000000005","feeCents":300,"currency":"USD"}',gen_random_uuid());
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000004',true);
+ r:=public.keiko_operator_snapshot();
+ IF jsonb_array_length(r#>'{payload,orders}')<>0 THEN RAISE EXCEPTION 'FAIL: repartidor anterior ve pedido reasignado'; END IF;
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_status_v5','{"orderId":"delivery1","status":"delivered"}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: repartidor ajeno confirmó entrega'; END IF;
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',true);
+ r:=public.keiko_operator_snapshot();
+ IF jsonb_array_length(r#>'{payload,orders}')<>1 THEN RAISE EXCEPTION 'FAIL: snapshot privado'; END IF;
+ PERFORM public.keiko_operate('delivery_status_v5','{"orderId":"delivery1","status":"on_way"}',gen_random_uuid());
+ PERFORM public.keiko_operate('delivery_status_v5','{"orderId":"delivery1","status":"delivered"}',gen_random_uuid());
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_settle_v5','{"orderId":"delivery1","method":"Efectivo USD"}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: liquidación antes de recibir USD'; END IF;
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+ PERFORM public.keiko_operate('delivery_receive_v5','{"orderId":"delivery1","amountCents":500}',req);
+ PERFORM public.keiko_operate('delivery_receive_v5','{"orderId":"delivery1","amountCents":500}',req);
+ PERFORM public.keiko_operate('delivery_receive_v5','{"orderId":"delivery1","amountCents":700}',gen_random_uuid());
+ PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+ r:=public.keiko_operate('delivery_settle_v5','{"orderId":"delivery1","method":"Efectivo USD"}',gen_random_uuid());
+ IF r#>>'{result,settled}'<>'true' THEN RAISE EXCEPTION 'FAIL: liquidación'; END IF;
+ SELECT payload INTO st FROM public.keiko_app_state WHERE id='primary';
+ IF jsonb_array_length(st#>'{sessions,0,movements}')<>3 THEN RAISE EXCEPTION 'FAIL: movimientos duplicados'; END IF;
+ caught:=false;
+ BEGIN PERFORM public.keiko_operate('delivery_settle_v5','{"orderId":"delivery1","method":"Efectivo USD"}',gen_random_uuid()); EXCEPTION WHEN OTHERS THEN caught:=true; END;
+ IF NOT caught THEN RAISE EXCEPTION 'FAIL: doble liquidación'; END IF;
+ RAISE NOTICE 'SQL delivery: rutas, tarifa, snapshot, reasignación, recepción idempotente y liquidación aprobados';
+END $delivery$;
