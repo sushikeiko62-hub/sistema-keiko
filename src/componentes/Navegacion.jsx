@@ -30,6 +30,8 @@ import CampoClave from './CampoClave';
 import PanelTecnico from '../paginas/PanelTecnico';
 import Gastos from '../paginas/Gastos';
 import MisDelivery from '../paginas/MisDelivery';
+import NominaSemanal from './NominaSemanal';
+import Respaldos from '../paginas/Respaldos';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -43,14 +45,19 @@ const nav = [
   { id: 'delivery', label: 'Delivery', icon: Truck },
   { id: 'sucursal', label: 'Inventario', icon: Package },
   { id: 'recetas', label: 'Recetas', icon: ScrollText },
-  { id: 'empleados', label: 'Personal y nómina', icon: ClipboardCheck },
+  { id: 'empleados', label: 'Personal y asistencia', icon: ClipboardCheck },
+  { id: 'nomina', label: 'Nómina semanal', icon: Wallet },
+  { id: 'vales', label: 'Vales y adelantos', icon: Wallet },
   { id: 'consumos', label: 'Menú empleados', icon: UtensilsCrossed },
   { id: 'reportes', label: 'Reportes', icon: ChartColumn },
   { id: 'divisas', label: 'Compra y venta de dólares', icon: Wallet },
   { id: 'sucursales', label: 'Sucursales', icon: Building2 },
   { id: 'usuarios', label: 'Usuarios', icon: Users },
   { id: 'configuraciones', label: 'Configuraciones', icon: Settings },
-  { id: 'gastos', label: 'Gastos y proveedores', icon: Wallet },
+  { id: 'gastos', label: 'Gastos y compras', icon: Wallet },
+  { id: 'proveedores', label: 'Proveedores', icon: Users },
+  { id: 'cuentas-por-pagar', label: 'Cuentas por pagar', icon: ScrollText },
+  { id: 'respaldos', label: 'Respaldos y seguridad', icon: Package },
   { id: 'tecnico', label: 'Panel técnico privado', icon: KeyRound }
 ];
 
@@ -214,6 +221,11 @@ export default function Shell() {
             <Route path="/usuarios" element={<UsersPage />} />
             <Route path="/configuraciones" element={<SettingsPage />} />
             <Route path="/gastos" element={<Gastos />} />
+            <Route path="/proveedores" element={<Gastos key="proveedores" vista="proveedores"/>} />
+            <Route path="/cuentas-por-pagar" element={<Gastos key="deudas" vista="deudas"/>} />
+            <Route path="/nomina" element={<NominaSemanal key="nomina" vista="nomina"/>} />
+            <Route path="/vales" element={<NominaSemanal key="vales" vista="vales"/>} />
+            <Route path="/respaldos" element={<Respaldos/>} />
             <Route path="/tecnico" element={<PanelTecnico />} />
             <Route path="/mi-cuenta" element={<MiCuenta />} />
             <Route path="/empleados" element={<StaffPage />} />

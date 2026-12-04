@@ -34,11 +34,16 @@ try{
  await page.getByLabel('Adelanto a descontar ahora (Bs)').fill('50');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Confirmar pago',exact:true}).click();await page.getByText('Nómina liquidada.',{exact:true}).waitFor();
  data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));assert.equal(data.payroll[0].netBs,550);assert.equal(data.employeeAdvances[0].balance,5000);
  await page.setViewportSize({width:390,height:844});await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y proveedores',exact:true}).waitFor();
+ for(const [route,title] of [['proveedores','Proveedores'],['cuentas-por-pagar','Cuentas por pagar'],['nomina','Nómina semanal'],['vales','Vales y adelantos'],['respaldos','Respaldos y seguridad']]){
+  await page.goto(base+'/'+route);await page.getByRole('heading',{name:title,exact:true}).first().waitFor();
+ }
+ await page.goto(base+'/cuentas-por-pagar');await page.getByText('Arroz QA',{exact:true}).waitFor();
+ await page.goto(base+'/vales');await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});await page.getByRole('heading',{name:'Historial de vales del empleado'}).waitFor();
  assert.deepEqual(errors,[]);
  await context.close();
  const cashier=await browser.newContext();await cashier.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
  await cashier.addInitScript(({state,id})=>{localStorage.setItem('sushi-keiko-prototype-v3',JSON.stringify(state));sessionStorage.setItem('sushi-keiko-user',id);},{state:fixture,id:'qa-cashier'});
  const p=await cashier.newPage();await p.goto(base+'/gastos');await p.waitForURL('**/ventas');assert.equal(await p.getByRole('heading',{name:'Gastos y proveedores',exact:true}).count(),0);
- await p.goto(base+'/tecnico');await p.waitForURL('**/ventas');
+ for(const route of ['tecnico','proveedores','cuentas-por-pagar','nomina','vales','respaldos']){await p.goto(base+'/'+route);await p.waitForURL('**/ventas');}
  await cashier.close();console.log('E2E local: gastos, abonos, nómina, vales, vista móvil y bloqueo de rutas aprobados');
 }finally{await browser.close();}
