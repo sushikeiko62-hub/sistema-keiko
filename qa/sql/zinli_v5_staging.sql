@@ -30,7 +30,7 @@ BEGIN
    WHEN p_action IN ('open_shift','cash_move','close_shift') THEN 'caja'
    WHEN p_action IN ('create_order','edit_order','pay_order','set_discount_v5') THEN 'ventas'
    WHEN p_action IN ('delivery_quote_v5','delivery_receive_v5') THEN 'ventas'
-   WHEN p_action IN ('delivery_assign_v5','delivery_reassign_v5','delivery_settle_v5') THEN 'delivery'
+   WHEN p_action IN ('delivery_assign_v5','delivery_reassign_v5','delivery_settle_v5','delivery_settle_batch_v5') THEN 'delivery'
    WHEN p_action='delivery_status_v5' THEN 'mis-delivery'
    WHEN p_action='cancel_order' THEN 'ventas'
    WHEN p_action='order_status' THEN CASE WHEN p_data->>'status' IN ('preparing','ready') THEN 'cocina' ELSE 'ventas' END
@@ -293,6 +293,23 @@ BEGIN
    END LOOP;
    outrow:=jsonb_build_object('id',gen_random_uuid()::text,'at',v_now,'branchId',b,'by',u::text,'stocks',v_rows);
    data:=jsonb_set(data,'{inventoryClosings}',jsonb_build_array(outrow)||coalesce(data->'inventoryClosings','[]'::jsonb),true);
+
+ ELSIF p_action='delivery_settle_batch_v5' THEN
+   IF prof.role<>'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? 'delivery_settle') THEN RAISE EXCEPTION 'Liquidación no autorizada'; END IF;
+   IF jsonb_typeof(p_data->'orderIds') IS DISTINCT FROM 'array' OR jsonb_array_length(p_data->'orderIds')<1 OR jsonb_array_length(p_data->'orderIds')>50 THEN RAISE EXCEPTION 'Selecciona de 1 a 50 carreras'; END IF;
+   IF (SELECT count(distinct value) FROM jsonb_array_elements_text(p_data->'orderIds'))<>jsonb_array_length(p_data->'orderIds') THEN RAISE EXCEPTION 'Carreras repetidas'; END IF;
+   v_driver_id:=p_data->>'driverId';v_currency:=p_data->>'currency';v_rows:='[]'::jsonb;
+   IF v_driver_id IS NULL OR v_currency IS NULL THEN RAISE EXCEPTION 'Repartidor y moneda requeridos'; END IF;
+   FOR v_trip_order_id IN SELECT value FROM jsonb_array_elements_text(p_data->'orderIds') LOOP
+     IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(data->'orders') o WHERE o->>'id'=v_trip_order_id AND o->>'driverId'=v_driver_id AND o->>'driverCurrency'=v_currency AND o->>'branchId'=b) THEN RAISE EXCEPTION 'Carreras de otro repartidor, moneda o sucursal'; END IF;
+     x:=public.keiko_operate('delivery_settle_v5',jsonb_build_object('orderId',v_trip_order_id,'branchId',b,'method',p_data->>'method'),gen_random_uuid());
+     v_rows:=v_rows||jsonb_build_array(x->'result');
+   END LOOP;
+   -- Las operaciones anidadas escribieron el estado bajo el mismo lock. No sobrescribir.
+   SELECT revision INTO v_revision FROM public.keiko_app_state WHERE id='primary';
+   v_result:=jsonb_build_object('revision',v_revision,'result',jsonb_build_object('orders',v_rows));
+   INSERT INTO keiko_private.operation_receipts(request_id,actor_id,action,result) VALUES(p_request_id,u,p_action,v_result);
+   RETURN v_result;
 
  ELSIF p_action IN ('delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5') THEN
    v_id:=p_data->>'orderId';
