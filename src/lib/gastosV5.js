@@ -1,0 +1,38 @@
+import {registrarGasto,abonarGasto,METODOS_V5} from './reglasV5.js';
+function check(ok,msg){if(!ok)throw Error(msg);}
+const cashCurrency=method=>method==='Efectivo Bs'?'Bs':method==='Efectivo USD'?'USD':null;
+function cashOut(state,record,actor,amount,method,at,id){
+ const currency=cashCurrency(method);
+ if(!currency||!amount)return;
+ const session=(state.sessions||[]).find(s=>!s.closedAt&&s.branchId===record.branchId);
+ check(session,'Abre una caja en la sucursal para pagar en efectivo');
+ const paid=(state.orders||[]).filter(o=>o.paidAt&&o.paidAt>=session.openedAt&&o.branchId===session.branchId);
+ const field=currency==='USD'?'cashImpactUsd':'cashImpactBs';
+ const opening=currency==='USD'?session.openingUsd:session.openingBs;
+ const balance=Math.round((Number(opening||0)+paid.flatMap(o=>o.payments||[]).reduce((n,p)=>n+Number(p[field]||0),0)+(session.movements||[]).filter(m=>m.currency===currency).reduce((n,m)=>n+(m.type==='in'?1:-1)*Number(m.amount),0))*100);
+ check(balance>=amount,'Efectivo insuficiente para el gasto');
+ session.movements=[...(session.movements||[]),{id,date:at,type:'out',currency,amount:amount/100,reason:'Pago de gasto '+record.id,expenseId:record.id,by:actor.id}];
+}
+function authorize(actor){check(actor?.active&&actor.role==='owner','Solo el dueño registra gastos en esta etapa');}
+function unique(rows,id){check(typeof id==='string'&&id.length>0&&!rows.some(r=>r.id===id),'Identificador duplicado o inválido');}
+function branchCheck(state,id){check((state.branches||[]).some(b=>b.id===id&&b.active),'Sucursal inválida');}
+export function agregarProveedor(state,input,actor){
+ authorize(actor);const next=structuredClone(state);next.suppliers??=[];unique(next.suppliers,input.id);
+ check(typeof input.name==='string'&&input.name.trim().length>=2,'Nombre de proveedor obligatorio');
+ next.suppliers.push({id:input.id,name:input.name.trim(),phone:String(input.phone||'').trim(),rif:String(input.rif||'').trim(),active:true,by:actor.id});return next;
+}
+export function crearGasto(state,input,actor,{id,at,paymentId}){
+ authorize(actor);const next=structuredClone(state);next.expenses??=[];branchCheck(next,input.branchId);unique(next.expenses,id);
+ if(input.supplierId)check((next.suppliers||[]).some(s=>s.id===input.supplierId&&s.active),'Proveedor inválido');
+ const record=registrarGasto({...input,id,at},actor);
+ record.payments=[];
+ if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id});}
+ next.expenses.push(record);return next;
+}
+export function pagarGasto(state,{expenseId,amount,method,id,at},actor){
+ authorize(actor);const next=structuredClone(state);const ix=(next.expenses||[]).findIndex(e=>e.id===expenseId);check(ix>=0,'Gasto inexistente');
+ const expense=next.expenses[ix];branchCheck(next,expense.branchId);unique((next.expenses||[]).flatMap(e=>e.payments||[]),id);
+ const {expense:updated}=abonarGasto(expense,amount,method,actor);cashOut(next,expense,actor,amount,method,at,id);
+ updated.payments=[...(expense.payments||[]),{id,amount,method,at,by:actor.id}];next.expenses[ix]=updated;return next;
+}
+export const metodosGastos=METODOS_V5;
