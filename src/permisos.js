@@ -7,6 +7,11 @@ export const PANTALLAS = [
  ['reportes','Reportes'], ['divisas','Compra y venta de dólares'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
  ['gastos','Gastos y proveedores'], ['configuraciones','Configuraciones'], ['tecnico','Panel técnico privado']
 ];
+export const PERMISOS_ESPECIALES = [
+ ['sales_discount','Autorizar descuentos de venta'],['sales_cancel','Autorizar anulaciones'],
+ ['delivery_reassign','Reasignar pedidos'],['delivery_settle','Liquidar carreras']
+];
+export const PERMISOS_CONFIGURABLES=[...PANTALLAS,...PERMISOS_ESPECIALES];
 export const PERMISOS_ROL = {
  owner: PANTALLAS.map(([id])=>id),
  admin: PANTALLAS.filter(([id])=>!['divisas','tecnico','gastos'].includes(id)).map(([id])=>id),
