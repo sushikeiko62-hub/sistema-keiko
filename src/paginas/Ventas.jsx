@@ -2,12 +2,13 @@
  * Punto de venta: carrito, confirmación de pago mixto, vuelto y entrega.
  * Aquí la cajera crea pedidos, los cobra y confirma la entrega final.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { describePayments, isBsMethod, money, moneyBs, orderTotal, paymentOptions, toBs, toUsd, uid, useApp } from '../store';
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
+import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } from '../lib/avisosMesa';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
@@ -87,6 +88,11 @@ export default function Sales() {
   const [cancelPending,setCancelPending]=useState(null);
   const [category, setCategory] = useState('Todos');
   const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
+  const [sonidoMesaActivo,setSonidoMesaActivo] = useState(false);
+  const [errorSonidoMesa,setErrorSonidoMesa] = useState('');
+  const [alertasMesa,setAlertasMesa] = useState([]);
+  const audioMesaRef = useRef(null);
+  const vistosMesaRef = useRef(new Set());
 
   const rate = Number(db.settings.bsPerUsd || 1);
   const hasVerifiedRate = hayTasaVerificada(db.settings);
@@ -98,6 +104,31 @@ export default function Sales() {
   const isPending = current?.status === 'pending';
   const displayed = db.products.filter(p => p.available && (category === 'Todos' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
   const totalCurrent = current ? orderTotal(current) : 0;
+  const branchId = db.settings.activeBranchId || 'central';
+  const mesasPendientes = useMemo(() => ordenesMesaPendientes(db.orders,branchId), [db.orders,branchId]);
+
+  // Los pedidos QR se guardan en Supabase y llegan mediante la sincronización periódica del store.
+  // Cada ID de comanda se avisa una sola vez, incluso si la mesa edita el pedido pendiente.
+  useEffect(() => {
+    const nuevas = detectarNuevosPedidosMesa(db.orders, vistosMesaRef.current, branchId);
+    nuevas.forEach(o => vistosMesaRef.current.add(o.id));
+    if (!nuevas.length) return;
+    setAlertasMesa(prev => [...new Set([...prev, ...nuevas.map(o=>o.id)])]);
+    if (sonidoMesaActivo) sonarAvisoPedido(audioMesaRef.current);
+  }, [db.orders,branchId,sonidoMesaActivo]);
+
+  const activarSonidoMesa = async () => {
+    try {
+      const Constructor = window.AudioContext || window.webkitAudioContext;
+      if (!Constructor) throw Error('Este navegador no permite alertas sonoras.');
+      const contexto = audioMesaRef.current || new Constructor();
+      audioMesaRef.current = contexto;
+      await contexto.resume();
+      sonarAvisoPedido(contexto); // Prueba audible al activarlo.
+      setSonidoMesaActivo(true);
+      setErrorSonidoMesa('');
+    } catch(e) { setSonidoMesaActivo(false); setErrorSonidoMesa('No fue posible activar el sonido: '+e.message); }
+  };
 
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
@@ -143,6 +174,28 @@ export default function Sales() {
           {activeSession ? 'Caja abierta' : 'Caja cerrada'}
         </span>
       </Heading>
+
+      <section className="mesa-alert-bar" aria-label="Notificaciones de pedidos de mesa">
+        <div className="mesa-alert-heading">
+          <Bell size={19} />
+          <strong>Pedidos por QR de mesa: {mesasPendientes.length} pendientes</strong>
+          {alertasMesa.some(id=>mesasPendientes.some(o=>o.id===id)) && <span className="badge badge-pending" role="status">Nuevas comandas</span>}
+        </div>
+        <button className="btn muted" type="button" onClick={activarSonidoMesa}>
+          {sonidoMesaActivo ? 'Probar sonido de pedidos' : 'Activar sonido de pedidos'}
+        </button>
+        {errorSonidoMesa && <p className="help" role="status">{errorSonidoMesa}</p>}
+        {mesasPendientes.length > 0 && <div className="mesa-alert-orders" role="status" aria-live="polite">
+          {mesasPendientes.map(o=><button key={o.id} type="button" className={'mesa-alert-order '+(alertasMesa.includes(o.id)?'new':'')} onClick={()=>{
+            setSelected(o.id);
+            setAlertasMesa(ids=>ids.filter(id=>id!==o.id));
+          }}>
+            <strong>{db.tables.find(t=>t.id===o.tableId)?.name || 'Mesa'} · #{o.id.slice(-6)}</strong>
+            <small>{o.items?.map(i=>`${i.qty} × ${i.name}`).join(' · ') || 'Pedido de mesa'} · {money(orderTotal(o))}</small>
+            <span>Abrir comanda</span>
+          </button>)}
+        </div>}
+      </section>
 
       {readyOrders.length > 0 && (
         <section className="panel ready-alert" aria-live="polite">
