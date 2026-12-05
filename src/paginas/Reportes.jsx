@@ -6,7 +6,8 @@ const METODOS=['Pago móvil','Punto de venta','Transferencia','Efectivo Bs','Efe
 export default function Reportes(){
  const {db,user}=useApp();
  
- const [branch,setBranch]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
+ const [selectedBranch,setBranch]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
+ const branch=user?.role==='owner'?selectedBranch:(user?.branchId||'central');
  const dateMatch=date=>{const day=String(date||'').slice(0,10);return (!from||day>=from)&&(!to||day<=to);};
  const match=(o,date)=>(!branch||(o.branchId||'central')===branch)&&dateMatch(date);
  const fx=user?.role==='owner'?(db.fxTrades||[]).filter(t=>match(t,t.at)):[];
@@ -20,7 +21,7 @@ export default function Reportes(){
  const max=Math.max(1,...data.map(d=>d.value));
  const saveCsv=()=>{const rows=[['Orden','Fecha','Sucursal','Estado','Total USD','Métodos'],...orders.map(o=>[o.id,o.paidAt,o.branchId,o.status,orderTotal(o).toFixed(2),(o.payments||[]).map(p=>p.method).join('+')])];const csv=rows.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(';')).join('\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='sushi-keiko-ventas-'+(branch||'consolidado')+'.csv';a.click();URL.revokeObjectURL(url);};
  return <><Heading title="Centro de reportes" subtitle="Totales y visualización para imprimir como PDF; detalle exportable a CSV compatible con Excel."/>
- <section className="panel"><div className="row"><label>Sucursal<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Consolidado · todas las sedes</option>{(db.branches||[]).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label>Desde<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Hasta<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div></section>
+ <section className="panel"><div className="row"><label>Sucursal<select aria-label="Sucursal" value={branch} onChange={e=>setBranch(e.target.value)} disabled={user?.role!=='owner'}>{user?.role==='owner'&&<option value="">Consolidado · todas las sedes</option>}{(db.branches||[]).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label>Desde<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Hasta<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div></section>
  <section className="panel"><div className="report-header"><img src={logoKeiko} alt="Logo Sushi Keiko"/><div><h2>Reporte de operaciones · Sushi Keiko</h2><p>{branch?db.branches.find(b=>b.id===branch)?.name||branch:'Consolidado de sedes'} · {from||'Desde el inicio'} a {to||'Hoy'}</p><p>Emitido: {new Date().toLocaleString('es-VE')}</p></div></div>
  <div className="stats-grid"><div className="panel"><strong>{money(orders.reduce((n,o)=>n+orderTotal(o),0))}</strong><p>Ventas cobradas</p></div><div className="panel"><strong>{orders.length}</strong><p>Órdenes cobradas</p></div><div className="panel"><strong>{movements.length}</strong><p>{branch?'Movimientos originados en esta sede':'Movimientos del inventario compartido'}</p></div></div>
  <h3>Ventas por método de pago</h3>{data.map(r=><div key={r.name} className="report-bar-row"><span>{r.name}</span><div className="report-track"><div style={{width:(r.value/max*100)+'%'}}/></div><b>{money(r.value)}</b></div>)}
