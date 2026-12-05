@@ -3,6 +3,7 @@
  * Lista de opciones del menú, inicio de sesión y estructura general.
  */
 import { useState } from 'react';
+import {sedesAutorizadas,esAdministrador,PANELES_SEDE} from '../lib/jornada';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, KeyRound, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
 import { canAccess, moneyBs, useApp } from '../store';
@@ -55,7 +56,6 @@ const nav = [
   { id: 'usuarios', label: 'Usuarios', icon: Users },
   { id: 'configuraciones', label: 'Configuraciones', icon: Settings },
   { id: 'gastos', label: 'Gastos y compras', icon: Wallet },
-  { id: 'proveedores', label: 'Proveedores', icon: Users },
   { id: 'cuentas-por-pagar', label: 'Cuentas por pagar', icon: ScrollText },
   { id: 'respaldos', label: 'Respaldos y seguridad', icon: Package },
   { id: 'tecnico', label: 'Panel técnico privado', icon: KeyRound }
@@ -64,6 +64,7 @@ const nav = [
 function Login() {
   const { login, cloudState, cloudConfigured } = useApp();
   const navigate = useNavigate();
+  const [mode,setMode]=useState('worker');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [sending, setSending] = useState(false);
@@ -80,11 +81,16 @@ function Login() {
         </h1>
         <p>Controla tu restaurante desde un solo lugar.</p>
 
+        <div className="login-modes" role="group" aria-label="Modalidad de acceso">
+          <button type="button" className={'btn '+(mode==='worker'?'primary':'muted')} aria-pressed={mode==='worker'} disabled={sending} onClick={()=>setMode('worker')}>Trabajador</button>
+          <button type="button" className={'btn '+(mode==='admin'?'primary':'muted')} aria-pressed={mode==='admin'} disabled={sending} onClick={()=>setMode('admin')}>Administrador</button>
+        </div>
+        <p className="help">{mode==='admin'?'Acceso administrativo sin sede, según el rol de tu cuenta.':'Después de verificar tu cuenta, confirma la sede de tu jornada.'}</p>
         <form onSubmit={async e => {
           e.preventDefault();
           setSending(true);
           try {
-            if (await login(username, password)) { navigate('/principal'); setError(''); }
+            if (await login(username, password,mode)) { navigate('/principal'); setError(''); }
             else setError('No se pudo iniciar sesión. Revisa las credenciales y permisos de Supabase.');
           } catch (e) { setError(e.message); }
           finally { setSending(false); setPassword(''); }
@@ -100,7 +106,7 @@ function Login() {
           <button type="button" className="password-inline-link" onClick={() => navigate("/recuperar-clave", { state: { email: username } })}>¿Olvidaste tu contraseña?</button>
           {(error || cloudState.error) && <div className="error">{error || cloudState.error}</div>}
           <button className="btn primary full" disabled={sending || cloudState.loading || !cloudConfigured}>
-            {sending ? "Verificando…" : "Iniciar sesión"}
+            {sending ? "Verificando…" : mode==="admin"?"Entrar como administrador":"Iniciar sesión"}
           </button>
         </form>
 
@@ -112,17 +118,24 @@ function Login() {
   );
 }
 
+function SeleccionJornada({user,branches,seleccionarJornada,logout}){
+ const [branch,setBranch]=useState(''),[error,setError]=useState('');
+ const options=sedesAutorizadas(user,branches);
+ return <div className="login-screen"><div className="login-card"><img src={logoKeiko} alt="Keiko Sushi CCS" className="login-logo"/><h1>Selecciona tu sede</h1><p>¿En qué sede trabajas hoy?</p><label>Sede de trabajo<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Selecciona sede autorizada</option>{options.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><button className="btn primary full" disabled={!branch} onClick={()=>{try{seleccionarJornada('worker',branch);}catch(e){setError(e.message);}}}>Confirmar sede</button>{esAdministrador(user)&&<button className="btn muted full" onClick={()=>seleccionarJornada('admin')}>Administrador · sin sede</button>}{!options.length&&<p className="error">No hay una sede activa autorizada. Contacta al dueño.</p>}{error&&<p className="error">{error}</p>}<button className="btn muted full" onClick={logout}>Cerrar sesión</button></div></div>;
+}
 export default function Shell() {
-  const { db, user, logout, bcvStatus, cloudConfigured, cloudState } = useApp();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { db, user, logout, jornada, seleccionarJornada, bcvStatus, cloudConfigured, cloudState } = useApp();
+  const [sidebarOpen, setSidebarOpen] = useState(()=>window.innerWidth>900);
   const location = useLocation();
   const navigate = useNavigate();
 
   if (cloudConfigured && cloudState.loading) return <div className="login-screen"><div className="login-card">Conectando Sushi Keiko a Supabase…</div></div>;
   if (!user) return <Login />;
+  if(!jornada)return <SeleccionJornada key={user.id} user={user} branches={db.branches} seleccionarJornada={seleccionarJornada} logout={logout}/>;
 
   const path = location.pathname.split('/')[1] || 'principal';
-  if (path !== 'mi-cuenta' && !canAccess(user, path)) {
+  if(path==='proveedores')return <Navigate to={canAccess(user,'gastos')?'/gastos':'/principal'} replace/>;
+  if (path !== 'mi-cuenta' && path!=='sin-acceso' && !canAccess(user, path)) {
     return <Navigate to={'/' + (nav.find(n => canAccess(user,n.id))?.id || 'sin-acceso')} replace />;
   }
 
@@ -149,7 +162,7 @@ export default function Shell() {
             <button
               type="button"
               key={n.id}
-              onClick={() => navigate('/' + n.id)}
+              onClick={() => {navigate('/' + n.id);if(window.innerWidth<=900)setSidebarOpen(false);}}
               className={'nav-link ' + (path === n.id ? 'selected' : '')}
             >
               <n.icon size={19} />
@@ -169,7 +182,7 @@ export default function Shell() {
             <div className="avatar">{user.name[0]}</div>
             <div>
               <strong>{user.name}</strong>
-              <small>{roles[user.role]}</small>
+              <small>{roles[user.role]} · {jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Acceso administrativo'}</small>
             </div>
           </div>
           <button className="nav-link logout" onClick={() => { logout(); navigate('/'); }}>
@@ -178,6 +191,7 @@ export default function Shell() {
         </div>
       </aside>
 
+      {sidebarOpen&&<button className="mobile-nav-scrim" aria-label="Cerrar menú" onClick={()=>setSidebarOpen(false)}/>}
       <div className="workspace">
         <header className="topbar">
           <div className="topbar-left">
@@ -207,7 +221,8 @@ export default function Shell() {
 
         <main>
           {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
-          <Routes>
+          <section className="work-branch-bar"><strong>{jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&<label>Sede para operar <select value={jornada.branchId||''} onChange={e=>seleccionarJornada('admin',e.target.value||null)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</section>
+          {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />
             <Route path="/caja" element={<Cash />} />
@@ -221,7 +236,6 @@ export default function Shell() {
             <Route path="/usuarios" element={<UsersPage />} />
             <Route path="/configuraciones" element={<SettingsPage />} />
             <Route path="/gastos" element={<Gastos />} />
-            <Route path="/proveedores" element={<Gastos key="proveedores" vista="proveedores"/>} />
             <Route path="/cuentas-por-pagar" element={<Gastos key="deudas" vista="deudas"/>} />
             <Route path="/nomina" element={<NominaSemanal key="nomina" vista="nomina"/>} />
             <Route path="/vales" element={<NominaSemanal key="vales" vista="vales"/>} />
@@ -233,8 +247,9 @@ export default function Shell() {
             <Route path="/reportes" element={<ReportsPage />} />
             <Route path="/divisas" element={<Divisas />} />
             <Route path="/sucursales" element={<BranchesPage />} />
+            <Route path="/sin-acceso" element={<p className="error">No tienes pantallas autorizadas. Contacta al dueño.</p>} />
             <Route path="*" element={<Navigate to="/principal" replace />} />
-          </Routes>
+          </Routes>}
         </main>
       </div>
     </div>

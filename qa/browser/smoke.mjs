@@ -2,14 +2,14 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
 const base='http://127.0.0.1:4173';
-const fixture={settings:{businessName:'KEIKO QA',activeBranchId:'central'},branches:[{id:'central',name:'Central QA',active:true}],users:[{id:'qa-owner',name:'Dueño QA',role:'owner',active:true,branchId:'central'},{id:'qa-cashier',name:'Cajera QA',role:'cashier',active:true,branchId:'central',permissions:['ventas','caja']}],employees:[{id:'qa-employee',name:'Empleado QA',active:true,branchId:'central',salaryBs:700}],products:[],ingredients:[],orders:[],sessions:[],payroll:[],employeePurchases:[],attendance:[],trips:[],extraTrips:[],stockMovements:[],suppliers:[],expenses:[],employeeAdvances:[]};
+const fixture={settings:{businessName:'KEIKO QA',activeBranchId:'central',bsPerUsd:300,bcvRateMeta:{fuente:'QA',moneda:'EUR',consultadoEn:'2026-12-04T12:00:00Z',fechaVigencia:'2026-12-04'}},branches:[{id:'central',name:'Central QA',active:true}],users:[{id:'qa-owner',name:'Dueño QA',role:'owner',active:true,branchId:'central'},{id:'qa-cashier',name:'Cajera QA',role:'cashier',active:true,branchId:'central',permissions:['ventas','caja']}],employees:[{id:'qa-employee',name:'Empleado QA',active:true,branchId:'central',salaryBs:700}],products:[],ingredients:[],orders:[{id:'qa-order-vuelto',items:[{productId:'qa-item',name:'Producto QA',qty:1,price:12}],origin:'local',status:'pending',createdAt:'2026-12-04T12:00:00Z',branchId:'central'}],sessions:[],payroll:[],employeePurchases:[],attendance:[],trips:[],extraTrips:[],stockMovements:[],suppliers:[],expenses:[],employeeAdvances:[]};
 const browser=await chromium.launch({headless:true});
 try{
  const context=await browser.newContext({viewport:{width:1280,height:900}});
  await context.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
  await context.addInitScript(({state,id})=>{if(!localStorage.getItem('sushi-keiko-prototype-v3'))localStorage.setItem('sushi-keiko-prototype-v3',JSON.stringify(state));sessionStorage.setItem('sushi-keiko-user',id);},{state:fixture,id:'qa-owner'});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y proveedores',exact:true}).waitFor();
+ await page.goto(base+'/gastos');await page.getByLabel('Sede de trabajo').selectOption('central');await page.getByRole('button',{name:'Confirmar sede'}).click();await page.getByRole('heading',{name:'Gastos y compras',exact:true}).waitFor();
  await page.getByLabel('Nombre',{exact:true}).fill('Proveedor QA');
  await page.getByRole('button',{name:'Registrar proveedor'}).click();
  await page.getByText('Proveedor registrado.',{exact:true}).waitFor();
@@ -33,17 +33,19 @@ try{
  await page.getByLabel('Faltas no remuneradas').fill('1');await page.getByLabel('Motivo',{exact:true}).last().fill('Falta QA');
  await page.getByLabel('Adelanto a descontar ahora (Bs)').fill('50');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Confirmar pago',exact:true}).click();await page.getByText('Nómina liquidada.',{exact:true}).waitFor();
  data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));assert.equal(data.payroll[0].netBs,550);assert.equal(data.employeeAdvances[0].balance,5000);
- await page.setViewportSize({width:390,height:844});await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y proveedores',exact:true}).waitFor();
- for(const [route,title] of [['proveedores','Proveedores'],['cuentas-por-pagar','Cuentas por pagar'],['nomina','Nómina semanal'],['vales','Vales y adelantos'],['respaldos','Respaldos y seguridad']]){
+ await page.setViewportSize({width:390,height:844});await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y compras',exact:true}).waitFor();
+ for(const [route,title] of [['cuentas-por-pagar','Cuentas por pagar'],['nomina','Nómina semanal'],['vales','Vales y adelantos'],['respaldos','Respaldos y seguridad']]){
   await page.goto(base+'/'+route);await page.getByRole('heading',{name:title,exact:true}).first().waitFor();
  }
+ await page.goto(base+'/proveedores');await page.waitForURL('**/gastos');assert.equal(await page.getByRole('button',{name:'Proveedores',exact:true}).count(),0);
  await page.goto(base+'/cuentas-por-pagar');await page.getByText('Arroz QA',{exact:true}).waitFor();
  await page.goto(base+'/vales');await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});await page.getByRole('heading',{name:'Historial de vales del empleado'}).waitFor();
  assert.deepEqual(errors,[]);
- await context.close();
+ await page.evaluate(()=>sessionStorage.removeItem('keiko-jornada-v52'));await page.goto(base+'/principal');await page.getByRole('button',{name:'Administrador · sin sede'}).click();await page.getByText('Administración · sin sede',{exact:true}).waitFor();await page.goto(base+'/ventas');await page.getByRole('heading',{name:'Selecciona una sede para operar'}).waitFor();await page.getByLabel('Sede para operar').selectOption('central');await page.getByRole('heading',{name:'Punto de venta'}).waitFor();await page.locator('.order-select').filter({hasText:'#vuelto'}).click();await page.getByRole('heading',{name:'Pago del cliente'}).waitFor();await page.getByLabel('Método',{exact:true}).selectOption('Efectivo USD');await page.getByLabel('Monto recibido (USD)').fill('20');assert.equal(await page.getByTestId('vuelto-usd').innerText(),'$8.00');assert.equal(await page.getByTestId('vuelto-bs').innerText(),'2400.00 Bs');await page.setViewportSize({width:850,height:800});await page.getByRole('button',{name:'Abrir o cerrar menú'}).click();await page.getByRole('button',{name:'Gastos y compras',exact:true}).waitFor({state:'visible'});await page.getByRole('button',{name:'Gastos y compras',exact:true}).click();await page.getByRole('heading',{name:'Gastos y compras'}).waitFor();
+ assert.deepEqual(errors,[]);await context.close();
  const cashier=await browser.newContext();await cashier.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
  await cashier.addInitScript(({state,id})=>{localStorage.setItem('sushi-keiko-prototype-v3',JSON.stringify(state));sessionStorage.setItem('sushi-keiko-user',id);},{state:fixture,id:'qa-cashier'});
- const p=await cashier.newPage();await p.goto(base+'/gastos');await p.waitForURL('**/ventas');assert.equal(await p.getByRole('heading',{name:'Gastos y proveedores',exact:true}).count(),0);
+ const p=await cashier.newPage();await p.goto(base+'/gastos');assert.equal(await p.getByRole('button',{name:'Administrador · sin sede'}).count(),0);await p.getByLabel('Sede de trabajo').selectOption('central');await p.getByRole('button',{name:'Confirmar sede'}).click();await p.waitForURL('**/ventas');assert.equal(await p.getByRole('heading',{name:'Gastos y compras',exact:true}).count(),0);
  for(const route of ['tecnico','proveedores','cuentas-por-pagar','nomina','vales','respaldos']){await p.goto(base+'/'+route);await p.waitForURL('**/ventas');}
  await cashier.close();console.log('E2E local: gastos, abonos, nómina, vales, vista móvil y bloqueo de rutas aprobados');
 }finally{await browser.close();}
