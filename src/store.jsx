@@ -10,6 +10,7 @@ import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
+import {SESSION_KEY, validarJornada, jornadaVigente, conSede} from './lib/jornada';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
 export const KEY = 'sushi-keiko-prototype-v3';
@@ -156,7 +157,10 @@ export const useApp = () => {
 
 // ESTADO GENERAL: comparte pedidos, usuarios, caja, inventario y productos entre pantallas.
 export function AppProvider({ children }) {
-  const [db, setDb] = useState(loadDb);
+  const [rawDb, setDb] = useState(loadDb);
+  const [storedJornada,setStoredJornada]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(SESSION_KEY));}catch{return null;}});
+  const jornadaRef=useRef(storedJornada);
+  const authEpoch=useRef(0);
   const [cloudState, setCloudState] = useState({ loading: cloudConfigured, ready: false, error: '' });
   const cloudReadyRef = useRef(false);
   const cloudDbRef = useRef(null);
@@ -215,12 +219,19 @@ export function AppProvider({ children }) {
   }, [cloudState.ready]);
   const [userId, setUserId] = useState(() => cloudConfigured ? null : sessionStorage.getItem('sushi-keiko-user') || sessionStorage.getItem('koi-user'));
 
+  const user = rawDb.users.find(u=>u.id===userId&&u.active)||null;
+  const jornada=jornadaVigente(user,rawDb.branches,storedJornada);
+  const db=conSede(rawDb,jornada);
+  const seleccionarJornada=(mode,branchId=null)=>{const next=validarJornada(user,rawDb.branches,mode,branchId);jornadaRef.current=next;sessionStorage.setItem(SESSION_KEY,JSON.stringify(next));setStoredJornada(next);return next;};
+  const limpiarJornada=()=>{jornadaRef.current=null;sessionStorage.removeItem(SESSION_KEY);setStoredJornada(null);};
   useEffect(() => {
-    if (!cloudConfigured) localStorage.setItem(KEY, JSON.stringify(db));
-  }, [db]);
+    if (!cloudConfigured) localStorage.setItem(KEY, JSON.stringify(rawDb));
+  }, [rawDb]);
 
   const fetchCloud = async () => {
+    const epoch=authEpoch.current;
     const ctx = await fetchOwnerContext();
+    if(epoch!==authEpoch.current)return false;
     if (!ctx) {
       cloudReadyRef.current = false;
       cloudOwnerRef.current = null;
@@ -229,6 +240,8 @@ export function AppProvider({ children }) {
       return false;
     }
     const snapshot = await readCloudState(ctx.current);
+    if(epoch!==authEpoch.current)return false;
+    if(cloudOwnerRef.current?.id===ctx.current.id&&snapshot.revision<cloudRevisionRef.current)return true;
     cloudProfilesRef.current = ctx.profiles;
     cloudOwnerRef.current = ctx.current;
     cloudDbRef.current = withCloudProfiles(snapshot.payload, ctx.profiles);
@@ -250,6 +263,7 @@ export function AppProvider({ children }) {
     boot();
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
+        authEpoch.current++;limpiarJornada();
         cloudReadyRef.current = false;
         cloudOwnerRef.current = null;
         setUserId(null);
@@ -293,7 +307,7 @@ export function AppProvider({ children }) {
         if (!active || snapshot.revision === cloudRevisionRef.current) return;
         // La cola evita sustituir un cambio que aún está siendo guardado.
         await cloudWriteQueue.current;
-        if (!active || snapshot.revision <= cloudRevisionRef.current) return;
+        if (!active || !cloudReadyRef.current || cloudOwnerRef.current?.id!==previous.id || snapshot.revision <= cloudRevisionRef.current) return;
         cloudRevisionRef.current = snapshot.revision;
         cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
         setDb(cloudDbRef.current);
@@ -319,14 +333,18 @@ export function AppProvider({ children }) {
   // PostgreSQL mediante comparación de revisión para evitar sobrescrituras silenciosas.
   const update = (fn) => {
     if (!cloudConfigured) {
-      setDb(prev => fn(structuredClone(prev)));
+      setDb(prev => {const next=fn(structuredClone(conSede(prev,jornadaRef.current)));return {...next,settings:{...next.settings,activeBranchId:prev.settings.activeBranchId}};});
       return Promise.resolve(true);
     }
     const task = cloudWriteQueue.current.then(async () => {
       if (!cloudReadyRef.current || cloudOwnerRef.current?.role !== 'owner') {
         throw Error('Sesión de propietario no autorizada para guardar.');
       }
-      const next = fn(structuredClone(cloudDbRef.current));
+      const previous=cloudDbRef.current;
+      const j=jornadaVigente(user,previous.branches,jornadaRef.current);
+      if(!j)throw Error('Confirma tu jornada antes de guardar.');
+      const modified=fn(structuredClone(conSede(previous,j)));
+      const next={...modified,settings:{...modified.settings,activeBranchId:previous.settings.activeBranchId}};
       const revision = await commitCloudState(cloudRevisionRef.current, next);
       cloudRevisionRef.current = revision;
       cloudDbRef.current = withCloudProfiles(next, cloudProfilesRef.current);
@@ -345,6 +363,8 @@ export function AppProvider({ children }) {
     if (!cloudConfigured) throw Error('Las operaciones seguras requieren la conexión con Supabase.');
     const task = cloudWriteQueue.current.then(async () => {
       if (!cloudReadyRef.current) throw Error('Inicia sesión antes de operar.');
+      const j=jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current);
+      if(!j?.branchId||data.branchId!==j.branchId)throw Error('Selecciona la sede de trabajo autorizada antes de operar.');
       const result = await executeOperation(action, data);
       await fetchCloud();
       setCloudState(s => ({ ...s, error: '' }));
@@ -371,21 +391,29 @@ export function AppProvider({ children }) {
     await executeWithManager(email,password,'set_discount_v5',{orderId,percent,version,branchId:db.settings.activeBranchId});
     await fetchCloud();return true;
   };
-  const user = db.users.find(u => u.id === userId && u.active) || null;
 
   // Cuentas reales: el correo y la contraseña se validan en Supabase Auth.
-  const login = async (username, password) => {
+  const login = async (username, password, mode='worker') => {
+    authEpoch.current++;limpiarJornada();
     if (!cloudConfigured) {
       if (!import.meta.env.DEV) return false; // Nunca habilitar demo en un build público.
       const found = db.users.find(u => u.active && u.username === username.trim() && u.password === password);
       if (!found) return false;
+      if(mode==='admin'){const j=validarJornada(found,rawDb.branches,'admin');jornadaRef.current=j;setStoredJornada(j);sessionStorage.setItem(SESSION_KEY,JSON.stringify(j));}
       setUserId(found.id);
       sessionStorage.setItem('sushi-keiko-user', found.id);
       return true;
     }
     const { error } = await supabase.auth.signInWithPassword({ email: username.trim(), password });
     if (error) { setCloudState(s => ({ ...s, error: error.message })); return false; }
-    try { return await fetchCloud(); }
+    try {
+      const ok=await fetchCloud();if(!ok)return false;
+      if(mode==='admin'){
+        const u=cloudDbRef.current.users.find(x=>x.id===cloudOwnerRef.current.id);
+        const j=validarJornada(u,cloudDbRef.current.branches,'admin');jornadaRef.current=j;setStoredJornada(j);sessionStorage.setItem(SESSION_KEY,JSON.stringify(j));
+      }
+      return true;
+    }
     catch (e) {
       await supabase.auth.signOut();
       setCloudState({ loading: false, ready: false, error: e.message });
@@ -393,6 +421,7 @@ export function AppProvider({ children }) {
     }
   };
   const logout = async () => {
+    authEpoch.current++;limpiarJornada();
     setUserId(null);
     if (cloudConfigured) {
       cloudReadyRef.current = false;
@@ -418,7 +447,7 @@ export function AppProvider({ children }) {
       return s;
     });
   };
-  const activeSession = db.sessions.find(s => !s.closedAt && s.branchId === (db.settings.activeBranchId || 'central'));
+  const activeSession = jornada?.branchId ? db.sessions.find(s => !s.closedAt && s.branchId === jornada.branchId) : null;
 
   // CREAR PEDIDO: lo registra como pendiente de pago.
   const submitOrder = async (items, origin, tableId, customer, address, phone) => {
@@ -566,7 +595,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
