@@ -1,10 +1,11 @@
 import {registrarGasto,abonarGasto,METODOS_V5} from './reglasV5.js';
 function check(ok,msg){if(!ok)throw Error(msg);}
 const cashCurrency=method=>method==='Efectivo Bs'?'Bs':method==='Efectivo USD'?'USD':null;
-function cashOut(state,record,actor,amount,method,at,id){
+function cashOut(state,record,actor,amount,method,at,id,cashBranchId){
  const currency=cashCurrency(method);
  if(!currency||!amount)return;
- const session=(state.sessions||[]).find(s=>!s.closedAt&&s.branchId===record.branchId);
+ branchCheck(state,cashBranchId);
+ const session=(state.sessions||[]).find(s=>!s.closedAt&&s.branchId===cashBranchId);
  check(session,'Abre una caja en la sucursal para pagar en efectivo');
  const paid=(state.orders||[]).filter(o=>o.paidAt&&o.paidAt>=session.openedAt&&o.branchId===session.branchId);
  const field=currency==='USD'?'cashImpactUsd':'cashImpactBs';
@@ -22,11 +23,12 @@ export function agregarProveedor(state,input,actor){
  next.suppliers.push({id:input.id,name:input.name.trim(),phone:String(input.phone||'').trim(),rif:String(input.rif||'').trim(),active:true,by:actor.id});return next;
 }
 export function crearGasto(state,input,actor,{id,at,paymentId}){
- authorize(actor);const next=structuredClone(state);next.expenses??=[];branchCheck(next,input.branchId);unique(next.expenses,id);
+ authorize(actor);const next=structuredClone(state);next.expenses??=[];if(input.branchId!=null)branchCheck(next,input.branchId);unique(next.expenses,id);
  if(input.supplierId)check((next.suppliers||[]).some(s=>s.id===input.supplierId&&s.active),'Proveedor inválido');
- const record=registrarGasto({...input,id,at},actor);
+ const record=registrarGasto({...input,scope:'shared',id,at},actor);
+ const paymentBranch=input.cashBranchId??input.branchId??null;
  record.payments=[];
- if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id});}
+ if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId,paymentBranch);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id,cashBranchId:cashCurrency(record.method)?paymentBranch:null});}
  if(input.inventoryReceipt){
   const {ingredientId,quantity}=input.inventoryReceipt;
   const ingredient=(next.ingredients||[]).find(i=>i.id===ingredientId);
@@ -37,10 +39,10 @@ export function crearGasto(state,input,actor,{id,at,paymentId}){
  }
  next.expenses.push(record);return next;
 }
-export function pagarGasto(state,{expenseId,amount,method,id,at},actor){
+export function pagarGasto(state,{expenseId,amount,method,id,at,cashBranchId},actor){
  authorize(actor);const next=structuredClone(state);const ix=(next.expenses||[]).findIndex(e=>e.id===expenseId);check(ix>=0,'Gasto inexistente');
- const expense=next.expenses[ix];branchCheck(next,expense.branchId);unique((next.expenses||[]).flatMap(e=>e.payments||[]),id);
- const {expense:updated}=abonarGasto(expense,amount,method,actor);cashOut(next,expense,actor,amount,method,at,id);
- updated.payments=[...(expense.payments||[]),{id,amount,method,at,by:actor.id}];next.expenses[ix]=updated;return next;
+ const expense=next.expenses[ix];const paymentBranch=cashBranchId??expense.branchId??null;unique((next.expenses||[]).flatMap(e=>e.payments||[]),id);
+ const {expense:updated}=abonarGasto(expense,amount,method,actor);cashOut(next,expense,actor,amount,method,at,id,paymentBranch);
+ updated.payments=[...(expense.payments||[]),{id,amount,method,at,by:actor.id,cashBranchId:cashCurrency(method)?paymentBranch:null}];next.expenses[ix]=updated;return next;
 }
 export const metodosGastos=METODOS_V5;

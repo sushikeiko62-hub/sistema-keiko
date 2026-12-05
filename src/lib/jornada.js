@@ -15,5 +15,5 @@ export function jornadaVigente(u,branches,jornada){
  if(!jornada||jornada.userId!==u?.id)return null;
  try{return validarJornada(u,branches,jornada.mode,jornada.branchId);}catch{return null;}
 }
-export const PANELES_SEDE=['ventas','caja','mesas','cocina','delivery','mis-delivery','sucursal','empleados','consumos','nomina','vales','gastos','cuentas-por-pagar','divisas'];
+export const PANELES_SEDE=['ventas','caja','mesas','cocina','delivery','mis-delivery','empleados','consumos','nomina','vales','divisas'];
 export function conSede(db,jornada){return {...db,settings:{...db.settings,activeBranchId:jornada?.branchId??null}};}
