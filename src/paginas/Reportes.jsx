@@ -11,7 +11,7 @@ export default function Reportes(){
  const dateMatch=date=>{const day=String(date||'').slice(0,10);return (!from||day>=from)&&(!to||day<=to);};
  const match=(o,date)=>(!branch||(o.branchId||'central')===branch)&&dateMatch(date);
  const fx=user?.role==='owner'?(db.fxTrades||[]).filter(t=>match(t,t.at)):[];
- const movements=(db.stockMovements||[]).filter(m=>match(m,m.at));
+ const movements=(db.stockMovements||[]).filter(m=>(!branch||m.branchId===branch)&&dateMatch(m.at));
  const orders=db.orders.filter(o=>o.paidAt&&match(o,o.paidAt));
  const expenses=(db.expenses||[]).filter(e=>dateMatch(e.at));
  const payroll=(db.payroll||[]).filter(p=>match(p,p.at));
