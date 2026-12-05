@@ -1,0 +1,107 @@
+# TEMPLATE: copiar a .github/workflows/backup.yml SOLO en un repositorio PRIVADO.
+name: Respaldo diario Sushi Keiko
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: keiko-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.event.repository.private == true && vars.BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Instalar Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Instalar cifrado
+        run: sudo apt-get update -qq && sudo apt-get install -y age
+      - name: Crear y cifrar respaldo
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.STORAGE_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STORAGE_SECRET_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.STORAGE_REGION }}
+          STORAGE_S3_ENDPOINT: ${{ secrets.STORAGE_S3_ENDPOINT }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          AWS_PAGER: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          for key in SUPABASE_DB_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION STORAGE_S3_ENDPOINT BACKUP_AGE_RECIPIENT; do
+            if [ -z "${!key:-}" ]; then echo "Falta configuración: $key"; exit 1; fi
+          done
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/keiko/storage" "$RUNNER_TEMP/keiko-encrypted"
+          # No mostrar salida de herramientas que puedan imprimir datos o credenciales.
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f "$tmp/keiko/roles.sql" --role-only >"$tmp/roles.log" 2>&1 || { echo 'Falló exportación de roles'; exit 1; }
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f "$tmp/keiko/schema.sql" >"$tmp/schema.log" 2>&1 || { echo 'Falló exportación de estructura'; exit 1; }
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f "$tmp/keiko/data.sql" --data-only --use-copy >"$tmp/data.log" 2>&1 || { echo 'Falló exportación de datos'; exit 1; }
+          for f in roles schema data; do test -s "$tmp/keiko/$f.sql"; done
+          aws --endpoint-url "$STORAGE_S3_ENDPOINT" s3api list-buckets --query 'Buckets[].Name' --output json >"$tmp/buckets.json" 2>"$tmp/storage.log" || { echo 'Falló consulta de buckets'; exit 1; }
+          python3 - "$tmp/buckets.json" <<'PY' >"$tmp/buckets.txt"
+          import json,re,sys
+          items=json.load(open(sys.argv[1]))
+          if not isinstance(items,list) or 'keiko-expense-receipts' not in items:
+              raise SystemExit('Falta bucket esperado')
+          for name in items:
+              if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9._-]+',name) or name in ('.','..'):
+                  raise SystemExit('Nombre de bucket inválido')
+              print(name)
+          PY
+          while IFS= read -r bucket; do
+            mkdir -p "$tmp/keiko/storage/$bucket"
+            aws --endpoint-url "$STORAGE_S3_ENDPOINT" s3 sync "s3://$bucket" "$tmp/keiko/storage/$bucket/" --no-progress >"$tmp/sync.log" 2>&1 || { echo 'Falló copia de archivos'; exit 1; }
+          done <"$tmp/buckets.txt"
+          cp "$tmp/buckets.json" "$tmp/keiko/buckets.json"
+          (cd "$tmp/keiko"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null)
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          tar -C "$tmp" -czf "$tmp/backup.tar.gz" keiko
+          age -r "$BACKUP_AGE_RECIPIENT" -o "$RUNNER_TEMP/keiko-encrypted/keiko-$stamp.tar.gz.age" "$tmp/backup.tar.gz"
+          test -s "$RUNNER_TEMP/keiko-encrypted/keiko-$stamp.tar.gz.age"
+          echo 'Exportación y cifrado terminados'
+      - name: Conservar copia cifrada durante 30 días
+        id: artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keiko-cifrado-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/keiko-encrypted/*.age
+          if-no-files-found: error
+          retention-days: 30
+      - name: Enviar correo de respaldo
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          BACKUP_TO: ${{ secrets.BACKUP_TO }}
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          python3 - <<'PY'
+          import os,pathlib,hashlib,smtplib,ssl
+          from email.message import EmailMessage
+          user,password,to,url=(os.environ.get(k,'') for k in ('SMTP_USER','SMTP_PASSWORD','BACKUP_TO','ARTIFACT_URL'))
+          if not all((user,password,to,url)): raise SystemExit('Falta configuración de correo')
+          file,=pathlib.Path(os.environ['RUNNER_TEMP'],'keiko-encrypted').glob('*.age')
+          h=hashlib.sha256()
+          with file.open('rb') as f:
+              for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+          msg=EmailMessage()
+          msg['From']=user;msg['To']=to;msg['Subject']='Sushi Keiko - Respaldo diario cifrado'
+          msg.set_content('Copia cifrada disponible durante 30 días. Requiere acceso al repositorio privado: '+url+'\nSHA256: '+h.hexdigest())
+          if file.stat().st_size<=18000000: msg.add_attachment(file.read_bytes(),maintype='application',subtype='octet-stream',filename=file.name)
+          try:
+              with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=45) as smtp:
+                  smtp.login(user,password)
+                  if smtp.send_message(msg): raise RuntimeError('Destinatario rechazado')
+          except Exception: raise SystemExit('Copia cifrada conservada; no se confirmó envío por SMTP') from None
+          print('Correo aceptado por SMTP')
+          PY
+      - name: Eliminar copia temporal del runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keiko-encrypted"
