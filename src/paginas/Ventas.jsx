@@ -336,13 +336,13 @@ export default function Sales() {
                         <div key={row.id} className="payment-line-card">
                           <label>
                             Método
-                            <select value={row.method} onChange={e => updatePaymentLine(row.id, { method: e.target.value })}>
+                            <select aria-label="Método" value={row.method} onChange={e => updatePaymentLine(row.id, { method: e.target.value })}>
                               {paymentOptions().map(option => <option key={option}>{option}</option>)}
                             </select>
                           </label>
                           <label>
                             Monto recibido {isBsMethod(row.method) ? '(Bs)' : '(USD)'}
-                            <input type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
+                            <input aria-label={'Monto recibido '+(isBsMethod(row.method)?'(Bs)':'(USD)')} type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
                           </label>
                           {row.method === 'Pago móvil' && (
                             <label>
