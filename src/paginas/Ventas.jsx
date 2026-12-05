@@ -8,6 +8,7 @@ import { describePayments, isBsMethod, money, moneyBs, orderSubtotal, orderTotal
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
+import {calcularVuelto} from '../lib/vuelto';
 import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } from '../lib/avisosMesa';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
@@ -141,6 +142,9 @@ export default function Sales() {
     setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
+  const receivedPreview=payments.reduce((sum,p)=>sum+(Number(p.amountEntered)>0?toUsd(p.amountEntered,p.method,rate):0),0);
+  const canCalculate=hasVerifiedRate||!payments.some(p=>Number(p.amountEntered)>0&&isBsMethod(p.method));
+  const changePreview=canCalculate&&Number.isFinite(receivedPreview)?calcularVuelto(totalCurrent,receivedPreview,hasVerifiedRate?rate:null,'Efectivo USD'):null;
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
 
   const orderSubmit = async () => {
@@ -367,15 +371,16 @@ export default function Sales() {
                       </div>
                       <div className="simple-line">
                         <span>Total recibido</span>
-                        <b>{money(paymentPreview.totalReceivedUsd || 0)}</b>
+                        <b>{canCalculate?money(receivedPreview):'Sin tasa disponible'}</b>
                       </div>
                       <div className="simple-line">
-                        <span>Restante o excedente</span>
-                        <b>{money((paymentPreview.totalReceivedUsd || 0) - totalCurrent)}</b>
+                        <span>Restante por pagar</span>
+                        <b>{changePreview?money(Math.max(0,-changePreview.diferenciaUsd)):'Sin tasa disponible'}</b>
                       </div>
+                      <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; el vuelto real se descuenta una sola vez.</small></div>
                       {paymentPreview.payments?.some(p => p.changeUsd > 0 || p.changeBs > 0) && (
                         <div className="notice compact">
-                          Vuelto calculado: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
+                          Entrega registrada por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
                         </div>
                       )}
                     </div>
