@@ -11,5 +11,5 @@ export default function Sucursales(){
  {db.branches.map(b=><div className="list-line" key={b.id}><div><strong>{b.name}</strong><small>{b.id===active?'Sucursal seleccionada':'Sede disponible'}</small></div><button className="btn muted" disabled={b.id===active||!b.active||jornada?.mode!=='admin'} onClick={()=>seleccionarJornada('admin',b.id)}>Seleccionar</button></div>)}
  </section><section className="panel narrow"><h2>Crear sucursal</h2><label>Nombre<input value={name} onChange={e=>setName(e.target.value)} placeholder="Ej. Sucursal norte"/></label>
  <button className="btn primary" disabled={!name.trim()||user.role!=='owner'} onClick={()=>{update(s=>{s.branches.push({id:uid(),name:name.trim(),active:true});return s;});setName('');}}>Agregar sucursal</button>
- <p className="help">En producción cada sucursal tendrá inventario, caja, pedidos y permisos separados mediante políticas de base de datos.</p></section></>;
+ <p className="help">Inventario, gastos y compras compartidos; ventas y caja identificadas por sede.</p></section></>;
 }
