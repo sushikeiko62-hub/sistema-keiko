@@ -1,12 +1,12 @@
 -- V5.4 QA: narrow catalog operations. Never grant a non-owner full-state write.
 CREATE OR REPLACE FUNCTION public.keiko_catalog_write(p_action text,p_data jsonb,p_expected_revision bigint)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE u uuid:=auth.uid(); p public.profiles%ROWTYPE; st jsonb; rev bigint; needed text; item jsonb; old_item jsonb; v_id text; row_data jsonb; recipe jsonb; costs jsonb; n numeric;
+DECLARE u uuid:=auth.uid(); p public.profiles%ROWTYPE; st jsonb; rev bigint; needed text; item jsonb; old_item jsonb; v_id text; row_data jsonb; recipe jsonb; costs jsonb; n numeric; b text;
 BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'Inicia sesión' USING ERRCODE='42501'; END IF;
  SELECT * INTO p FROM public.profiles WHERE id=u AND active FOR SHARE;
  IF NOT FOUND OR p.role='delivery' THEN RAISE EXCEPTION 'Cuenta no autorizada' USING ERRCODE='42501'; END IF;
- needed:=CASE p_action WHEN 'product_save' THEN 'menu' WHEN 'recipe_save' THEN 'recetas' WHEN 'settings_save' THEN 'configuraciones' ELSE NULL END;
+ needed:=CASE p_action WHEN 'product_save' THEN 'menu' WHEN 'recipe_save' THEN 'recetas' WHEN 'table_create' THEN 'mesas' WHEN 'settings_save' THEN 'configuraciones' ELSE NULL END;
  IF needed IS NULL OR (p.role<>'owner' AND NOT coalesce(p.permissions ? needed,false)) THEN RAISE EXCEPTION 'Permiso no asignado' USING ERRCODE='42501'; END IF;
  IF jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>1000000 THEN RAISE EXCEPTION 'Datos inválidos'; END IF;
  SELECT payload,revision INTO st,rev FROM public.keiko_app_state WHERE id='primary' FOR UPDATE;
@@ -39,6 +39,13 @@ BEGIN
    END LOOP;
    st:=jsonb_set(st,'{products}',(SELECT jsonb_agg(CASE WHEN x->>'id'=v_id THEN x||jsonb_build_object('recipe',recipe) ELSE x END ORDER BY ord) FROM jsonb_array_elements(st->'products') WITH ORDINALITY a(x,ord)),true);
    st:=jsonb_set(st,'{ingredients}',coalesce((SELECT jsonb_agg(CASE WHEN costs ? (x->>'id') THEN x||jsonb_build_object('unitCostUsd',costs->(x->>'id')) ELSE x END ORDER BY ord) FROM jsonb_array_elements(st->'ingredients') WITH ORDINALITY a(x,ord)),'[]'),true);
+ ELSIF p_action='table_create' THEN
+   IF p_data - ARRAY['branchId'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Campos no permitidos'; END IF;
+   b:=p_data->>'branchId';
+   IF b IS NULL OR (p.role<>'owner' AND b IS DISTINCT FROM coalesce(nullif(p.branch_id,''),'central')) OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(st->'branches') x WHERE x->>'id'=b AND x->>'active'='true') THEN RAISE EXCEPTION 'Sede no autorizada' USING ERRCODE='42501'; END IF;
+   SELECT coalesce(max((substring(x->>'name' from '^Mesa ([0-9]{1,8})$'))::int),0)+1 INTO n FROM jsonb_array_elements(coalesce(st->'tables','[]')) x WHERE coalesce(x->>'branchId','central')=b;
+   item:=jsonb_build_object('id',gen_random_uuid()::text,'name','Mesa '||CASE WHEN n<10 THEN '0' ELSE '' END||n::text,'branchId',b,'active',true,'qrToken',gen_random_uuid()::text);
+   st:=jsonb_set(st,'{tables}',coalesce(st->'tables','[]')||jsonb_build_array(item),true);
  ELSE
    IF p_data - ARRAY['businessName','whatsapp'] <> '{}'::jsonb OR jsonb_typeof(p_data->'businessName') IS DISTINCT FROM 'string' OR length(btrim(p_data->>'businessName')) NOT BETWEEN 1 AND 200 OR jsonb_typeof(p_data->'whatsapp') IS DISTINCT FROM 'string' OR p_data->>'whatsapp' !~ '^[0-9]{0,20}$' THEN RAISE EXCEPTION 'Configuración inválida'; END IF;
    st:=jsonb_set(st,'{settings}',st->'settings'||p_data,true);
