@@ -6,26 +6,34 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ImagePlus, Plus, Save, Upload, X } from 'lucide-react';
 import { money, uid, useApp } from '../store';
+import { permisoUsuario } from '../permisos';
 import { Heading } from '../componentes/Comunes';
 
 export default function MenuManager() {
-  const { db, update } = useApp();
+  const { db, user, catalogWrite } = useApp();
+  const canRecipe=permisoUsuario(user,'recetas');
+  const [saving,setSaving]=useState(false);
   const navigate = useNavigate();
   const fileRef = useRef(null);
   const blank = () => ({ id: uid(), name: '', description: '', category: 'Rolls', price: 0, image: '', available: true, special: false, recipe: [] });
   const [form, setForm] = useState(null);
   const [uploadError, setUploadError] = useState('');
 
-  const save = (abrirReceta = false) => {
-    if (!form?.name.trim() || !Number.isFinite(Number(form.price)) || Number(form.price) < 0) return;
-    update(s => {
-      const idx = s.products.findIndex(p => p.id === form.id);
-      if (idx < 0) s.products.push(form);
-      else s.products[idx] = form;
-      return s;
-    });
-    setForm(null);
-    if (abrirReceta) navigate(`/recetas?producto=${encodeURIComponent(form.id)}`);
+  const save = async (abrirReceta = false) => {
+    if(saving||!form?.name.trim()||!Number.isFinite(Number(form.price))||Number(form.price)<0)return;
+    const data={id:form.id,name:form.name.trim(),description:form.description||'',category:form.category||'Rolls',price:Number(form.price),image:form.image||'',available:!!form.available,special:!!form.special};
+    setSaving(true);setUploadError('');
+    try {
+      const ok=await catalogWrite('product_save',data,s=>{
+        const idx=s.products.findIndex(p=>p.id===data.id);
+        if(idx<0)s.products.push({...data,recipe:[]});
+        else s.products[idx]={...s.products[idx],...data};
+        return s;
+      });
+      if(!ok)throw Error('No se confirmó el guardado.');
+      setForm(null);
+      if(abrirReceta&&canRecipe)navigate('/recetas?producto='+encodeURIComponent(data.id));
+    }catch(e){setUploadError(e.message);}finally{setSaving(false);}
   };
 
   // SUBIR FOTOGRAFÍA: reduce tamaño para no saturar el almacenamiento del navegador.
@@ -131,10 +139,10 @@ export default function MenuManager() {
             <p className="help">Después de guardar el plato, puedes indicar cuánto arroz, salmón y demás ingredientes usa, además del costo por ingrediente.</p>
           </div>
           <div className="row">
-            <button className="btn muted" onClick={() => save(false)}>
+            <button className="btn muted" disabled={saving} onClick={() => save(false)}>
               <Save size={16} /> Guardar producto
             </button>
-            <button className="btn primary" onClick={() => save(true)}>
+            <button className="btn primary" disabled={saving||!canRecipe} onClick={() => save(true)}>
               <Save size={16} /> Guardar y editar receta
             </button>
           </div>
@@ -154,7 +162,7 @@ export default function MenuManager() {
                 <b>{money(p.price)}</b>
                 <button className="btn muted" onClick={() => setForm(structuredClone(p))}>Editar</button>
               </div>
-              <button className="btn muted full recipe-tile-button" onClick={() => navigate(`/recetas?producto=${encodeURIComponent(p.id)}`)}>
+              <button className="btn muted full recipe-tile-button" disabled={!canRecipe} onClick={() => navigate(`/recetas?producto=${encodeURIComponent(p.id)}`)}>
                 Abrir receta de este plato
               </button>
               <span className={'badge ' + (p.available ? 'badge-approved' : 'badge-cancelled')}>
