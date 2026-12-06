@@ -359,12 +359,12 @@ export function AppProvider({ children }) {
       return false;
     });
   };
-  const catalogWrite=async(action,data,localMutation)=>{
+  const delegatedWrite=async(rpc,action,data,localMutation)=>{
     if(!cloudConfigured)return update(localMutation);
     const revision=cloudRevisionRef.current,epoch=authEpoch.current;
     const task=cloudWriteQueue.current.then(async()=>{
       if(epoch!==authEpoch.current||!cloudReadyRef.current||!jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current))throw Error('Confirma tu sesión antes de guardar.');
-      const {error}=await supabase.rpc('keiko_catalog_write',{p_action:action,p_data:data,p_expected_revision:revision});
+      const {error}=await supabase.rpc(rpc,{p_action:action,p_data:data,p_expected_revision:revision});
       if(error)throw Error(error.message);
       if(epoch!==authEpoch.current)throw Error('La sesión cambió; vuelve a entrar.');
       await fetchCloud();return true;
@@ -372,6 +372,8 @@ export function AppProvider({ children }) {
     cloudWriteQueue.current=task.catch(()=>{});
     return task;
   };
+  const catalogWrite=(action,data,localMutation)=>delegatedWrite('keiko_catalog_write',action,data,localMutation);
+  const financeWrite=(action,data,localMutation)=>delegatedWrite('keiko_finance_write',action,data,localMutation);
   const operate = async (action, data = {}) => {
     if (!cloudConfigured) throw Error('Las operaciones seguras requieren la conexión con Supabase.');
     const task = cloudWriteQueue.current.then(async () => {
@@ -608,7 +610,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, financeWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
