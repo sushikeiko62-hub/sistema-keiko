@@ -21,12 +21,12 @@ CREATE OR REPLACE FUNCTION public.keiko_finance_write(p_action text,p_data jsonb
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE u uuid:=auth.uid(); p public.profiles%ROWTYPE; st jsonb; rev bigint; b text; id text:=gen_random_uuid()::text; ts text:=to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'); e jsonb; rec jsonb; a jsonb; v_id text; cur text; method text; amount numeric; total numeric; paid numeric; qty numeric; ing text; salary numeric; scheduled int; absent int; deduction numeric; consumption numeric; advance_amt numeric; pending numeric; remaining numeric; take_amt numeric; net numeric; rate numeric; period text; purchase_ids jsonb; advance_ids jsonb:='[]'; updated_advances jsonb:='[]'; reason text; needed text;
 BEGIN
- SELECT * INTO p FROM public.profiles WHERE id=u AND active FOR SHARE;
+ SELECT * INTO p FROM public.profiles pr WHERE pr.id=u AND pr.active FOR SHARE;
  IF NOT FOUND OR p.role='delivery' THEN RAISE EXCEPTION 'Cuenta no autorizada' USING ERRCODE='42501'; END IF;
  needed:=CASE WHEN p_action IN ('supplier_create','expense_create','expense_pay') THEN 'gastos' WHEN p_action='advance_create' THEN 'vales' WHEN p_action IN ('salary_save','payroll_pay') THEN 'nomina' ELSE NULL END;
  IF needed IS NULL OR (p.role<>'owner' AND NOT coalesce(p.permissions ? needed OR (needed='nomina' AND p.permissions ? 'empleados'),false)) THEN RAISE EXCEPTION 'Permiso no asignado' USING ERRCODE='42501'; END IF;
  IF jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>20000 THEN RAISE EXCEPTION 'Datos inválidos'; END IF;
- SELECT payload,revision INTO st,rev FROM public.keiko_app_state WHERE id='primary' FOR UPDATE;
+ SELECT payload,revision INTO st,rev FROM public.keiko_app_state app WHERE app.id='primary' FOR UPDATE;
  IF NOT FOUND OR rev IS DISTINCT FROM p_expected_revision THEN RAISE EXCEPTION 'Conflicto de edición: actualiza antes de guardar' USING ERRCODE='40001'; END IF;
  b:=nullif(p_data->>'cashBranchId','');
  method:=p_data->>'method';
@@ -109,7 +109,7 @@ BEGIN
   END IF;
  END IF;
  IF octet_length(st::text)>2097152 THEN RAISE EXCEPTION 'Estado demasiado grande'; END IF;
- UPDATE public.keiko_app_state SET payload=st,revision=revision+1,updated_at=now(),updated_by=u WHERE id='primary' RETURNING revision INTO rev;
+ UPDATE public.keiko_app_state app SET payload=st,revision=app.revision+1,updated_at=now(),updated_by=u WHERE app.id='primary' RETURNING app.revision INTO rev;
  RETURN rev;
 END $$;
 REVOKE ALL ON FUNCTION public.keiko_finance_write(text,jsonb,bigint) FROM PUBLIC,anon;
