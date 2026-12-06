@@ -54,6 +54,18 @@ BEGIN
      'fxTrades',case when p.permissions ? 'divisas' then coalesce((select jsonb_agg(x) from jsonb_array_elements(coalesce(st->'fxTrades','[]'::jsonb)) x where coalesce(x->>'branchId','central')=b),'[]'::jsonb) else '[]'::jsonb end,
      'authorizations','[]'::jsonb,'inventoryClosings','[]'::jsonb
    );
+   -- Shared expenses are not divided by branch. Cash writes remain branch-checked.
+   IF p.permissions ? 'gastos' THEN
+     v_result:=v_result||jsonb_build_object('suppliers',coalesce(st->'suppliers','[]'),'expenses',coalesce(st->'expenses','[]'));
+   END IF;
+   -- Staff payroll is independent of delivery. Only the assigned branch is visible.
+   IF p.permissions ? 'empleados' OR p.permissions ? 'nomina' OR p.permissions ? 'vales' THEN
+     v_result:=v_result||jsonb_build_object('employees',coalesce((SELECT jsonb_agg(CASE WHEN p.permissions ? 'empleados' OR p.permissions ? 'nomina' THEN x ELSE x-'salaryBs'-'salaryCents' END) FROM jsonb_array_elements(coalesce(st->'employees','[]')) x WHERE coalesce(x->>'branchId','central')=b),'[]'));
+     IF p.permissions ? 'empleados' OR p.permissions ? 'nomina' THEN
+       v_result:=v_result||jsonb_build_object('employeePurchases',coalesce((SELECT jsonb_agg(x) FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]')) x WHERE coalesce(x->>'branchId','central')=b),'[]'),'payroll',coalesce((SELECT jsonb_agg(x) FROM jsonb_array_elements(coalesce(st->'payroll','[]')) x WHERE coalesce(x->>'branchId','central')=b),'[]'));
+     END IF;
+     v_result:=v_result||jsonb_build_object('employeeAdvances',coalesce((SELECT jsonb_agg(x) FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) x WHERE coalesce(x->>'branchId','central')=b),'[]'));
+   END IF;
    -- Reporting access never expands operational access or exposes customer contacts.
    IF p.permissions ? 'reportes' THEN
      v_result:=v_result||jsonb_build_object('reportData',jsonb_build_object(
