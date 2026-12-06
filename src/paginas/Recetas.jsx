@@ -24,7 +24,8 @@ function crearFormulario(producto, ingredientes) {
 }
 
 export default function RecipesPage() {
-  const { db, update } = useApp();
+  const { db, catalogWrite } = useApp();
+  const [saving,setSaving]=useState(false);
   const [params, setParams] = useSearchParams();
   const primerProducto = db.products[0]?.id || '';
   const productId = db.products.some(p => p.id === params.get('producto'))
@@ -57,14 +58,16 @@ export default function RecipesPage() {
   const totalPrecio = Number(producto?.price || 0);
   const margen = totalPrecio > 0 ? ((totalPrecio - costo) / totalPrecio) * 100 : 0;
   const usados = filas.filter(fila => Number(fila.quantity) > 0).length;
-  const guardar = () => {
-    if (!producto) return;
+  const guardar = async () => {
+    if (!producto||saving) return;
     if (filas.some(fila => Number(fila.quantity || 0) < 0 || Number(fila.unitCostUsd || 0) < 0)) {
       setMensaje('Las cantidades y los costos no pueden ser negativos.');
       return;
     }
 
-    update(s => {
+    setSaving(true);
+    try {
+    const ok=await catalogWrite('recipe_save',{productId,rows:filas.map(f=>({ingredientId:f.ingredientId,quantity:Number(f.quantity||0),unitCostUsd:Number(f.unitCostUsd||0)}))},s => {
       const destino = s.products.find(p => p.id === productId);
       if (!destino) return s;
 
@@ -81,7 +84,9 @@ export default function RecipesPage() {
       return s;
     });
 
+    if(!ok)throw Error('No se confirmó el guardado.');
     setMensaje(`Receta de ${producto.name} guardada correctamente.`);
+    }catch(e){setMensaje(e.message);}finally{setSaving(false);}
   };
 
   return (
@@ -172,7 +177,7 @@ export default function RecipesPage() {
                 <p className="help">{usados} ingrediente(s) incluidos. El costo es estimado; no incluye mano de obra ni gastos operativos. Cambiar el costo unitario de un ingrediente afecta todas las recetas que lo utilicen.</p>
                 <div className="row">
                   <a className="btn muted" href="/menu"><ArrowLeft size={16} /> Volver al menú</a>
-                  <button className="btn primary" onClick={guardar}><Save size={16} /> Guardar receta</button>
+                  <button className="btn primary" disabled={saving} onClick={guardar}><Save size={16} /> Guardar receta</button>
                 </div>
               </div>
               {mensaje && <p className="feedback" role="status">{mensaje}</p>}
