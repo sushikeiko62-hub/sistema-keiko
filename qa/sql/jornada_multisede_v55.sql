@@ -32,9 +32,26 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $fn$
  AND (j.branch_id IS NULL OR EXISTS(SELECT 1 FROM public.keiko_app_state a CROSS JOIN LATERAL jsonb_array_elements(coalesce(a.payload->'branches','[]')) b WHERE a.id='primary' AND b->>'id'=j.branch_id AND b->>'active'='true'));
 $fn$;
 REVOKE ALL ON FUNCTION keiko_private.jornada_actual(uuid) FROM PUBLIC,anon,authenticated;
+-- Limited rollout compatibility for existing V5.4 clients. A confirmed
+-- jornada permanently disables the legacy fallback for that account.
+CREATE TABLE IF NOT EXISTS keiko_private.jornada_legacy_window (
+ user_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+ branch_id text NOT NULL,
+ expires_at timestamptz NOT NULL
+);
+ALTER TABLE keiko_private.jornada_legacy_window ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON keiko_private.jornada_legacy_window FROM PUBLIC,anon,authenticated;
 CREATE OR REPLACE FUNCTION keiko_private.jornada_sede(p_user uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path='' AS $fn$
- SELECT keiko_private.jornada_actual(p_user)->>'branchId';
+ SELECT CASE WHEN keiko_private.jornada_actual(p_user) IS NOT NULL
+   THEN keiko_private.jornada_actual(p_user)->>'branchId'
+   ELSE (SELECT w.branch_id FROM keiko_private.jornada_legacy_window w
+     JOIN public.profiles p ON p.id=w.user_id AND p.active
+     WHERE w.user_id=p_user AND w.expires_at>now()
+       AND p.branch_id=w.branch_id
+       AND NOT EXISTS(SELECT 1 FROM keiko_private.work_jornadas j WHERE j.user_id=p_user)
+       AND EXISTS(SELECT 1 FROM public.keiko_app_state a CROSS JOIN LATERAL jsonb_array_elements(coalesce(a.payload->'branches','[]')) b WHERE a.id='primary' AND b->>'id'=w.branch_id AND b->>'active'='true'))
+   END;
 $fn$;
 REVOKE ALL ON FUNCTION keiko_private.jornada_sede(uuid) FROM PUBLIC,anon,authenticated;
 CREATE OR REPLACE FUNCTION keiko_private.jornada_drivers(p_branch text)
@@ -84,7 +101,7 @@ BEGIN
  IF jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>1000000 THEN RAISE EXCEPTION 'Datos inválidos'; END IF;
  SELECT payload,revision INTO st,rev FROM public.keiko_app_state WHERE id='primary' FOR UPDATE;
  IF NOT FOUND OR p_expected_revision IS DISTINCT FROM rev THEN RAISE EXCEPTION 'Conflicto de edición: actualiza y revisa los datos' USING ERRCODE='40001'; END IF;
- IF p.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
+ IF p.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL AND keiko_private.jornada_sede(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
  IF p_action='product_save' THEN
    IF p_data - ARRAY['id','name','description','category','price','image','available','special'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Campos no permitidos'; END IF;
    v_id:=p_data->>'id';
@@ -256,7 +273,7 @@ BEGIN
  IF jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>20000 THEN RAISE EXCEPTION 'Datos inválidos'; END IF;
  SELECT payload,revision INTO st,rev FROM public.keiko_app_state app WHERE app.id='primary' FOR UPDATE;
  IF NOT FOUND OR rev IS DISTINCT FROM p_expected_revision THEN RAISE EXCEPTION 'Conflicto de edición: actualiza antes de guardar' USING ERRCODE='40001'; END IF;
- IF p.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
+ IF p.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL AND keiko_private.jornada_sede(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
  b:=nullif(p_data->>'cashBranchId','');
  method:=p_data->>'method';
  IF p_action='supplier_create' THEN
@@ -875,10 +892,10 @@ BEGIN
  IF st IS NULL THEN RAISE EXCEPTION 'Sistema sin inicializar'; END IF;
  j:=keiko_private.jornada_actual(v_user);
  IF p.role='owner' THEN RETURN jsonb_build_object('payload',st||jsonb_build_object('workSession',j,'deliveryDrivers',keiko_private.jornada_drivers(NULL)),'revision',rev); END IF;
- b := coalesce(j->>'branchId','__no_jornada__');
+ b := coalesce(keiko_private.jornada_sede(v_user),'__no_jornada__');
  IF p.role='delivery' THEN
    RETURN jsonb_build_object('revision',rev,'payload',jsonb_build_object(
-      'settings',jsonb_build_object('businessName',st#>>'{settings,businessName}','activeBranchId',j->>'branchId'),
+      'settings',jsonb_build_object('businessName',st#>>'{settings,businessName}','activeBranchId',nullif(b,'__no_jornada__')),
       'workSession',j,'branches',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s->'id','name',s->'name','active',s->'active')) FROM jsonb_array_elements(coalesce(st->'branches','[]'::jsonb)) s WHERE s->>'active'='true'),'[]'::jsonb),
       'deliveryDrivers','[]'::jsonb,
      'orders',coalesce((SELECT jsonb_agg(jsonb_build_object('id',o->'id','branchId',o->'branchId','origin',o->'origin','status',o->'status','deliveryStatus',o->'deliveryStatus','driverId',o->'driverId','customer',o->'customer','address',o->'address','phone',o->'phone','items',o->'items','driverFeeCents',o->'driverFeeCents','driverCurrency',o->'driverCurrency','cashUsdCents',o->'cashUsdCents','receivedCents',o->'receivedCents','settled',o->'settled','assignedAt',o->'assignedAt')) FROM jsonb_array_elements(coalesce(st->'orders','[]'::jsonb)) o WHERE o->>'driverId'=v_user::text AND o->>'branchId'=b AND o->>'origin'='delivery'),'[]'::jsonb),
@@ -889,7 +906,7 @@ BEGIN
 
    v_result:=jsonb_build_object(
      'settings', jsonb_build_object('businessName', st #>> '{settings,businessName}', 'whatsapp', coalesce(st #>> '{settings,whatsapp}',''),
-           'bsPerUsd',st #> '{settings,bsPerUsd}', 'bcvRateMeta',st #> '{settings,bcvRateMeta}','activeBranchId',j->>'branchId'),
+           'bsPerUsd',st #> '{settings,bsPerUsd}', 'bcvRateMeta',st #> '{settings,bcvRateMeta}','activeBranchId',nullif(b,'__no_jornada__')),
      'workSession',j,'branches',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s->'id','name',s->'name','active',s->'active')) FROM jsonb_array_elements(coalesce(st->'branches','[]'::jsonb)) s WHERE s->>'active'='true'),'[]'::jsonb),
      'deliveryDrivers',CASE WHEN p.permissions ? 'delivery' THEN keiko_private.jornada_drivers(b) ELSE '[]'::jsonb END,
      'tables', coalesce((select jsonb_agg(x) from jsonb_array_elements(coalesce(st->'tables','[]'::jsonb)) x where coalesce(x->>'branchId','central')=b),'[]'::jsonb),
