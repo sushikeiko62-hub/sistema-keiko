@@ -9,9 +9,8 @@ export function redondearCentimosBs(cents){
 export function redondearBs(value){
  const n=Number(value);
  if(!Number.isFinite(n)||Math.abs(n)>9000000000000)throw Error('Importe en bolívares inválido');
- // Normalize to the nearest cent before applying the explicit five-cent threshold.
- const cents=Math.sign(n)*Math.round((Math.abs(n)+Number.EPSILON)*100+1e-7);
- return redondearCentimosBs(cents)/100;
+ const abs=Math.abs(n),whole=Math.floor(abs);
+ return Math.sign(n)*(whole+(abs-whole+1e-10>=0.05?1:0));
 }
 export function centimosMoneda(value,currency){
  const n=Number(value);
