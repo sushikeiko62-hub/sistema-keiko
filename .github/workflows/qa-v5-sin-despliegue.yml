@@ -4,6 +4,7 @@ on:
     branches:
       - feature/ventas-autorizaciones-descuentos-qa
       - feature/admin-create-users-qa
+      - feature/jornada-multisede-integrada-qa
   workflow_dispatch:
 permissions:
   contents: read
