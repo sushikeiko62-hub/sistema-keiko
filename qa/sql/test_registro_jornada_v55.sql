@@ -1,0 +1,17 @@
+BEGIN;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005701','worker-jornada@example.invalid','{}','{}'),('00000000-0000-4000-8000-000000005702','manager-jornada@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005701','worker-jornada@example.invalid','Trabajador QA','cashier','sin-sede','["ventas"]',true),('00000000-0000-4000-8000-000000005702','manager-jornada@example.invalid','Administrador QA','manager','central','["usuarios"]',true);
+UPDATE public.keiko_app_state SET payload=payload||'{"branches":[{"id":"central","name":"Principal","active":true},{"id":"other","name":"Higuerote","active":true}],"sessions":[],"orders":[]}'::jsonb WHERE id='primary';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005701',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005701","session_id":"00000000-0000-4000-8000-000000005711","role":"authenticated"}',true);
+SELECT public.keiko_select_jornada('worker','central');
+SELECT public.keiko_select_jornada('worker','other');
+DO $$ BEGIN BEGIN PERFORM public.keiko_jornadas_hoy();RAISE EXCEPTION 'Trabajador accede al registro';EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005702',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005702","session_id":"00000000-0000-4000-8000-000000005712","role":"authenticated"}',true);
+DO $$ DECLARE j jsonb; BEGIN SELECT x INTO j FROM jsonb_array_elements(public.keiko_jornadas_hoy()) x WHERE x->>'userId'='00000000-0000-4000-8000-000000005701'; IF j->>'branchId' IS DISTINCT FROM 'other' OR j->>'selectedAt' IS NULL OR j ? 'auth_session_id' THEN RAISE EXCEPTION 'Registro incorrecto'; END IF;END $$;
+RESET ROLE;
+DO $$ BEGIN IF (SELECT count(*) FROM keiko_private.work_jornada_log WHERE user_id='00000000-0000-4000-8000-000000005701')<>2 OR (SELECT branch_id FROM public.profiles WHERE id='00000000-0000-4000-8000-000000005701') IS DISTINCT FROM 'sin-sede' OR has_table_privilege('authenticated','keiko_private.work_jornada_log','SELECT') OR has_function_privilege('anon','public.keiko_jornadas_hoy()','EXECUTE') THEN RAISE EXCEPTION 'Registro o aislamiento incorrecto'; END IF; END $$;
+ROLLBACK;
+SELECT 'Cuenta nueva sin sede, dos jornadas, registro y permisos aprobados' resultado;
