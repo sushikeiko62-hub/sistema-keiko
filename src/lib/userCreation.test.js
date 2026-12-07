@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {canCreateUser,authorizeUserCreation} from '../../supabase/functions/keiko-admin-users/policy.mjs';
+const admin={active:true,role:'manager',permissions:['usuarios','menu','ventas','sales_discount','tecnico']};
+test('administrador autorizado crea empleado y delega permisos propios',()=>{assert.equal(canCreateUser(admin),true);assert.equal(authorizeUserCreation(admin,'cashier',['menu','ventas','sales_discount']),true);});
+test('sin escalamiento ni creación de administrador o dueño',()=>{for(const role of ['owner','manager'])assert.equal(authorizeUserCreation(admin,role,[]),false);for(const p of ['gastos','usuarios','tecnico','respaldos'])assert.equal(authorizeUserCreation(admin,'cashier',[p]),false);});
+test('cuentas inactivas y sin permiso de usuarios rechazadas',()=>{for(const actor of [{...admin,active:false},{...admin,permissions:['menu']},{...admin,role:'cashier'},null])assert.equal(authorizeUserCreation(actor,'cashier',['menu']),false);});
+test('dueño conserva alta de administradores sin crear otro dueño',()=>{const owner={active:true,role:'owner'};assert.equal(authorizeUserCreation(owner,'manager',['usuarios','tecnico']),true);assert.equal(authorizeUserCreation(owner,'owner',[]),false);});
