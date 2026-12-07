@@ -3,7 +3,7 @@
  * Lista de opciones del menú, inicio de sesión y estructura general.
  */
 import { useState } from 'react';
-import {sedesAutorizadas,esAdministrador,PANELES_SEDE} from '../lib/jornada';
+import {sedesAutorizadas,esAdministrador,PANELES_SEDE,PANELES_CENTRALES} from '../lib/jornada';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, KeyRound, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
 import { canAccess, moneyBs, useApp } from '../store';
@@ -224,7 +224,7 @@ export default function Shell() {
 
         <main>
           {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
-          <section className="work-branch-bar"><strong>{jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
+          <section className="work-branch-bar"><strong>{PANELES_CENTRALES.includes(path)?'Administración central · ambas sedes':jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&PANELES_SEDE.includes(path)&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
           {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />
