@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/ventas-autorizaciones-descuentos-qa
+      - feature/admin-create-users-qa
   workflow_dispatch:
 permissions:
   contents: read
