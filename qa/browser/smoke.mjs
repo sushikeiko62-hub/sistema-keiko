@@ -23,13 +23,14 @@ try{
  await page.getByRole('button',{name:'Confirmar abono'}).click();await page.getByText('Abono registrado.',{exact:true}).waitFor();
  let data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));
  assert.equal(data.expenses[0].balance,3000);
- await page.goto(base+'/empleados');await page.getByRole('heading',{name:'Nómina semanal y vales'}).waitFor();
+ await page.goto(base+'/empleados');await page.getByRole('heading',{name:'Personal y asistencia',exact:true}).waitFor();await page.getByRole('heading',{name:'Asistencia semanal',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Nómina semanal y vales',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Historial de nómina',exact:true}).count(),0);
+ await page.goto(base+'/nomina');await page.getByRole('heading',{name:'Nómina semanal',exact:true}).waitFor();
  await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});
  await page.getByLabel('Salario semanal Bs').fill('700');
  await page.getByLabel('Días laborables de la semana').fill('7');
  await page.getByRole('button',{name:'Guardar remuneración'}).click();await page.getByText('Remuneración guardada.',{exact:true}).waitFor();
- await page.getByLabel('Monto Bs',{exact:true}).fill('100');await page.getByLabel('Motivo',{exact:true}).fill('Vale QA');await page.getByRole('button',{name:'Registrar adelanto'}).click();await page.getByText('Adelanto registrado.',{exact:true}).waitFor();
- await page.getByLabel('Semana de nómina (AAAA-SNN)').fill('2026-S49');
+ await page.goto(base+'/vales');await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});await page.getByLabel('Monto Bs',{exact:true}).fill('100');await page.getByLabel('Motivo',{exact:true}).fill('Vale QA');await page.getByRole('button',{name:'Registrar adelanto'}).click();await page.getByText('Adelanto registrado.',{exact:true}).waitFor();
+ await page.goto(base+'/nomina');await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});await page.getByLabel('Semana de nómina (AAAA-SNN)').fill('2026-S49');await page.getByRole('heading',{name:'Historial de nómina',exact:true}).waitFor();
  await page.getByLabel('Faltas no remuneradas').fill('1');await page.getByLabel('Motivo',{exact:true}).last().fill('Falta QA');
  await page.getByLabel('Adelanto a descontar ahora (Bs)').fill('50');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Pagar nómina',exact:true}).click();await page.getByText('Nómina liquidada.',{exact:true}).waitFor();await page.getByRole('heading',{name:'Nómina pagada',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Pagar nómina',exact:true}).count(),0);
  data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));assert.equal(data.payroll[0].netBs,550);assert.equal(data.employeeAdvances[0].balance,5000);
