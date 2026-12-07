@@ -1,0 +1,23 @@
+BEGIN;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005421','finance-a@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005421','finance-a@example.invalid','Finance QA','manager','central','["gastos","nomina","vales","mesas"]',true);
+UPDATE public.keiko_app_state SET payload=payload||'{"branches":[{"id":"central","name":"A","active":true},{"id":"other","name":"B","active":true}],"tables":[],"employees":[{"id":"e","branchId":"central","name":"QA","active":true}],"ingredients":[{"id":"i","stock":8}],"orders":[],"sessions":[{"id":"s","branchId":"central","openingBs":2000,"openingUsd":100,"openedAt":"2026-12-01","movements":[]}],"expenses":[],"suppliers":[],"payroll":[],"employeeAdvances":[],"employeePurchases":[],"stockMovements":[]}'::jsonb WHERE id='primary';
+SELECT set_config('qa.rev',(SELECT revision::text FROM public.keiko_app_state WHERE id='primary'),true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005421',true);
+DO $$ DECLARE r bigint:=current_setting('qa.rev')::bigint; BEGIN
+ PERFORM public.keiko_catalog_write('table_create','{"branchId":"central"}',r);
+ BEGIN PERFORM public.keiko_catalog_write('table_create','{"branchId":"other"}',r+1); RAISE EXCEPTION 'Mesa otra sede aceptada'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.keiko_finance_write('expense_create','{"type":"purchase","description":"Arroz","currency":"USD","total":5000,"paid":1000,"method":"Efectivo USD","cashBranchId":"central","inventoryReceipt":{"ingredientId":"i","quantity":2}}',r+1);
+ PERFORM public.keiko_finance_write('salary_save','{"employeeId":"e","mode":"salary","salaryCents":70000,"scheduledDays":7}',r+2);
+ PERFORM public.keiko_finance_write('advance_create','{"employeeId":"e","amount":10000,"method":"Efectivo Bs","reason":"Adelanto QA"}',r+3);
+ PERFORM public.keiko_finance_write('payroll_pay','{"employeeId":"e","period":"2026-S49","absentDays":1,"advanceCents":5000,"method":"Efectivo Bs","reason":"Falta QA","expectedNet":55000}',r+4);
+ BEGIN PERFORM public.keiko_finance_write('payroll_pay','{"employeeId":"e","period":"2026-S49","absentDays":1,"advanceCents":5000,"method":"Efectivo Bs","reason":"Falta QA","expectedNet":55000}',r+5); RAISE EXCEPTION 'Pago duplicado aceptado'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Nómina ya liquidada' THEN RAISE; END IF; END;
+END $$;
+RESET ROLE;
+DO $$ DECLARE s jsonb; BEGIN SELECT payload INTO s FROM public.keiko_app_state WHERE id='primary'; IF (s#>>'{ingredients,0,stock}')::numeric<>10 OR (s#>>'{expenses,0,balance}')::numeric<>4000 OR (s#>>'{payroll,0,netBs}')::numeric<>550 OR (s#>>'{employeeAdvances,0,balance}')::numeric<>5000 OR jsonb_array_length(s#>'{sessions,0,movements}')<>3 OR s#>>'{tables,0,branchId}'<>'central' THEN RAISE EXCEPTION 'Estado final incorrecto'; END IF; END $$;
+UPDATE public.profiles SET permissions='[]' WHERE id='00000000-0000-4000-8000-000000005421';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN BEGIN PERFORM public.keiko_finance_write('expense_create','{}',0); RAISE EXCEPTION 'Revocación no aplicada'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; BEGIN PERFORM public.keiko_catalog_write('table_create','{}',0); RAISE EXCEPTION 'Revocación mesa no aplicada'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $$;
+ROLLBACK;
+SELECT 'Gasto, stock, nómina, adelanto, mesa y revocación QA aprobados' AS resultado;

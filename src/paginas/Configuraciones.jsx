@@ -5,7 +5,7 @@ import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/ta
 import { Heading } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
 function SettingsPanel() {
-  const { db, user, update, syncBcvRate, bcvStatus, bcvError } = useApp();
+  const { db, user, update, catalogWrite, syncBcvRate, bcvStatus, bcvError } = useApp();
   const [manualEuro,setManualEuro]=useState('');
   const [manualStatus,setManualStatus]=useState('');
   const [form, setForm] = useState(() => ({
@@ -13,6 +13,8 @@ function SettingsPanel() {
     whatsapp: db.settings.whatsapp
   }));
   const [saved, setSaved] = useState(false);
+  const [saveError,setSaveError]=useState('');
+  const [saving,setSaving]=useState(false);
   const verificada = hayTasaVerificada(db.settings);
   const meta = db.settings.bcvRateMeta;
   const desactualizada = verificada && tasaPuedeEstarDesactualizada(db.settings);
@@ -32,16 +34,19 @@ function SettingsPanel() {
         WhatsApp de delivery (código internacional sin +)
         <input placeholder="584121234567" value={form.whatsapp} onChange={e => { setForm({ ...form, whatsapp: e.target.value.replace(/\D/g, '') }); setSaved(false); }} />
       </label>
-      <button className="btn primary" onClick={() => {
-        update(s => {
+      <button className="btn primary" disabled={saving} onClick={async () => {
+        setSaving(true);setSaveError('');setSaved(false);
+        try{const ok=await catalogWrite('settings_save',{businessName:form.businessName.trim()||db.settings.businessName,whatsapp:form.whatsapp},s => {
           s.settings.businessName = form.businessName.trim() || s.settings.businessName;
           s.settings.whatsapp = form.whatsapp;
           return s;
         });
-        setSaved(true);
+        if(!ok)throw Error('No se confirmó el guardado.');setSaved(true);
+        }catch(e){setSaveError(e.message);}finally{setSaving(false);}
       }}>
         Guardar configuración
       </button>
+      {saveError&&<p className="error">{saveError}</p>}
       {saved && <p className="feedback">Configuración guardada.</p>}
 
       <div className="bcv-settings-card">
@@ -86,7 +91,7 @@ function SettingsPanel() {
 
 
 export default function Configuraciones(){
- const {db,update,cloudConfigured,cloudState}=useApp();
+ const {db,user,update,cloudConfigured,cloudState}=useApp();
  const [pendiente,setPendiente]=useState(null);
  const [mensaje,setMensaje]=useState('');
  const exportar=()=>{const blob=new Blob([JSON.stringify({version:'sushi-keiko-v4-local',fecha:new Date().toISOString(),datos:db},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='sushi-keiko-respaldo-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);};
@@ -97,14 +102,14 @@ export default function Configuraciones(){
  <p className="help">Pendiente: flujos por empleado y sucursal, respaldo independiente y transacciones POS normalizadas.</p>
  </section>
  <SettingsPanel/>
- <section className="panel narrow"><h2>Copias de seguridad</h2>
+ {user?.role==='owner'&&<><section className="panel narrow"><h2>Copias de seguridad</h2>
  <p className="help">Descarga un respaldo JSON de los datos locales. No reemplaza los respaldos automáticos independientes de PostgreSQL y archivos en la nube.</p>
  <div className="row"><button className="btn primary" onClick={exportar}>Descargar respaldo local</button></div>
  {!cloudConfigured && <label>Importar respaldo local (requiere autorización)<input type="file" accept="application/json,.json" onChange={e=>{const file=e.target.files?.[0];if(file)importar(file);e.target.value='';}}/></label>}
  </section>
  <section className="panel narrow"><h2>Reiniciar datos de demostración</h2>
  <p className="help">Deshabilitado cuando la nube está conectada para evitar pérdidas o restauraciones no autorizadas.</p>
- <button className="btn muted" disabled={cloudConfigured} onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section>
+ <button className="btn muted" disabled={cloudConfigured} onClick={()=>setPendiente({tipo:'reiniciar'})}>Reiniciar demostración</button></section></>}
  {mensaje&&<p className="feedback">{mensaje}</p>}
  {pendiente&&<Autorizacion accion={pendiente.tipo==='reiniciar'?'reinicio de datos':'restauración de respaldo'} detalle={'Confirma '+pendiente.tipo+' con la contraseña del dueño.'} onCancel={()=>setPendiente(null)} onApprove={()=>{
    if(pendiente.tipo==='reiniciar'){[KEY,'sushi-keiko-prototype-v2','sushi-keiko-prototype-v1','koi-sushi-prototype-v1'].forEach(k=>localStorage.removeItem(k));window.location.reload();}
