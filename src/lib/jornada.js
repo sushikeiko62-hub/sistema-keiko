@@ -16,5 +16,15 @@ export function jornadaVigente(u,branches,jornada){
  if(!jornada||jornada.userId!==u?.id||jornada.day!==fechaVenezuela())return null;
  try{return validarJornada(u,branches,jornada.mode,jornada.branchId);}catch{return null;}
 }
-export const PANELES_SEDE=['ventas','caja','mesas','cocina','delivery','mis-delivery','empleados','consumos','nomina','vales','divisas'];
+// Solo la operación presencial necesita sede de jornada.
+export const PANELES_SEDE=['ventas','caja','mesas','cocina','delivery','mis-delivery','consumos'];
+export const PANELES_CENTRALES=['principal','menu','sucursal','recetas','empleados','nomina','vales','reportes','divisas','usuarios','configuraciones','gastos','cuentas-por-pagar','sucursales','respaldos','tecnico'];
+export const administracionGlobal=(u,j)=>esAdministrador(u)&&j?.mode==='admin';
+export const accionesCentrales=['stock_move','new_ingredient','stock_close','employee_register'];
+export function permiteOperacionJornada(u,j,action,branchId){
+ if(!j)return false;
+ if(accionesCentrales.includes(action))return branchId==null||branchId===j.branchId;
+ if(action==='attendance_mark'&&administracionGlobal(u,j))return branchId==null||branchId===j.branchId;
+ return !!j.branchId&&branchId===j.branchId;
+}
 export function conSede(db,jornada){return {...db,settings:{...db.settings,activeBranchId:jornada?.branchId??null}};}
