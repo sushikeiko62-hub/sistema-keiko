@@ -1,3 +1,4 @@
+import {tasaOperativaBs} from './redondeoBs.js';
 // La sede de jornada es confirmada en el servidor para cuentas reales; nunca cambia el perfil ni el estado POS compartido.
 import {fechaVenezuela} from './corteDelivery.js';
 export const SESSION_KEY='keiko-jornada-v52';
@@ -27,4 +28,4 @@ export function permiteOperacionJornada(u,j,action,branchId){
  if(action==='attendance_mark'&&administracionGlobal(u,j))return branchId==null||branchId===j.branchId;
  return !!j.branchId&&branchId===j.branchId;
 }
-export function conSede(db,jornada){return {...db,settings:{...db.settings,activeBranchId:jornada?.branchId??null}};}
+export function conSede(db,jornada){return {...db,settings:{...db.settings,activeBranchId:jornada?.branchId??null,bsPerUsd:tasaOperativaBs(db.settings.bsPerUsd)}};}
