@@ -1,3 +1,4 @@
+import {redondearBs} from './redondeoBs.js';
 /** Operaciones puras para conciliación de efectivo por turno. */
 export function balanceTurno(session,orders=[],branchId='central') {
  if(!session)return {bs:0,usd:0};
@@ -13,7 +14,7 @@ export function validarDivisas({kind,usd,rate,person},balance){
  const amountUsd=Number(usd),r=Number(rate);
  if(!['buy','sell'].includes(kind)||!Number.isFinite(amountUsd)||amountUsd<=0||Math.round(amountUsd*100)/100!==amountUsd||!Number.isFinite(r)||r<=0||r>1000000||Math.round(r*10000)/10000!==r||typeof person!=='string'||person.trim().length<2)
   return {ok:false,reason:'Datos inválidos'};
- const bs=Math.round(amountUsd*r*100)/100;
+ const bs=redondearBs(amountUsd*r);
  if(kind==='buy'&&bs>balance.bs+0.001 || kind==='sell'&&amountUsd>balance.usd+0.001)
   return {ok:false,reason:'Saldo insuficiente',bs,usd:amountUsd,rate:r};
  return {ok:true,bs,usd:amountUsd,rate:r};
