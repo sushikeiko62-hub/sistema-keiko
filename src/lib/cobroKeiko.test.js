@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {calcularCobroKeiko} from './cobroKeiko.js';
+const p=(method,amountEntered)=>({method,amountEntered,reference:'1234'});
+test('cobro Bs redondeado y vuelto entero exacto',()=>{const x=calcularCobroKeiko([p('Efectivo Bs',1100)],1012.07,1,true);assert.equal(x.payments[0].changeBs,87);assert.equal(x.payments[0].cashImpactBs,1013);assert.equal(x.payments[0].amountUsd,1);});
+test('pago mixto sin pérdida de efectivo ni USD',()=>{const x=calcularCobroKeiko([p('Efectivo USD',1),p('Efectivo Bs',1100)],1012.07,2,true);assert.equal(x.changeBs,87);assert.equal(x.payments.reduce((s,p)=>s+p.amountUsd,0),2);});
+test('pago electrónico exacto redondeado y auditoría de ajuste',()=>{const x=calcularCobroKeiko([p('Pago móvil',1012.07)],1012.07,1,true);assert.equal(x.payments[0].amountEntered,1013);assert.equal(x.payments[0].roundingInputBs,.93);assert.throws(()=>calcularCobroKeiko([p('Pago móvil',1014)],1012.07,1,true));});
+test('USD conserva céntimos y no requiere tasa',()=>{const x=calcularCobroKeiko([p('Efectivo USD',20.07)],null,12,false);assert.equal(x.changeUsd,8.07);assert.equal(x.payments[0].cashImpactUsd,12);});
+test('no inventa vuelto ni acepta efectivo insuficiente',()=>{assert.throws(()=>calcularCobroKeiko([p('Efectivo Bs',1012)],1012.07,1,true));assert.throws(()=>calcularCobroKeiko([p('Transferencia',2000)],1012.07,1,true));});
