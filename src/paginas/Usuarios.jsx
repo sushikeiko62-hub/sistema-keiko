@@ -33,6 +33,9 @@ export default function UsersPage() {
 
   if (cloudConfigured) {
     const allowed = user?.role === 'owner';
+    const canCreate=allowed||(user?.active&&user.role==='admin'&&user.permissions?.includes('usuarios'));
+    const grantable=PERMISOS_CONFIGURABLES.filter(([id])=>allowed||(user.permissions?.includes(id)&&!['usuarios','tecnico','respaldos'].includes(id)));
+    const allowedIds=new Set(grantable.map(([id])=>id));
     const chosen = db.users.find(u => u.id === cloudEditing?.id);
     const changeAccess = async (target,active) => {
       if (!allowed || target.role==='owner' || accessSaving) return;
@@ -59,10 +62,10 @@ export default function UsersPage() {
       } catch(e) {setCloudNotice(e.message);}
     };
     const createEmployee = async () => {
-      if (!allowed || employeeSaving) return;
+      if (!canCreate || employeeSaving) return;
       setEmployeeSaving(true); setCloudNotice('');
       try {
-        const {data,error} = await supabase.functions.invoke('keiko-admin-users',{body:{action:'create',...employeeForm,role:employeeForm.role==='admin'?'manager':employeeForm.role}});
+        const {data,error} = await supabase.functions.invoke('keiko-admin-users',{body:{action:'create',...employeeForm,permissions:employeeForm.permissions.filter(p=>allowedIds.has(p)&&(p!=='tecnico'||employeeForm.role==='admin')),role:employeeForm.role==='admin'?'manager':employeeForm.role}});
         if (error || !data?.ok) throw Error(data?.error || error?.message || 'No se pudo crear la cuenta');
         await refreshCloud();
         setEmployeeForm({fullName:'',email:'',password:'',role:'cashier',branchId:'central',permissions:['ventas','caja','mesas']});
@@ -82,19 +85,20 @@ export default function UsersPage() {
     };
     return <>
       <Heading title="Usuarios y permisos" subtitle="Identidades reales de Supabase Auth · permisos independientes por pantalla" />
-      {allowed && <section className="panel narrow">
+      {canCreate && <section className="panel narrow">
         <h2>Crear empleado</h2>
-        <p className="help">Esta operación utiliza una función protegida en Supabase y no guarda contraseñas en el navegador ni crea una segunda cuenta de dueño.</p>
+        <p className="help">Crea cuentas con permisos individuales. Los administradores pueden conceder únicamente sus permisos operativos; crear administradores, cambiar claves y desactivar cuentas corresponde al dueño.</p>
         <label>Nombre completo<input value={employeeForm.fullName} onChange={e=>setEmployeeForm(f=>({...f,fullName:e.target.value}))}/></label>
         <label>Correo<input type="email" autoComplete="off" value={employeeForm.email} onChange={e=>setEmployeeForm(f=>({...f,email:e.target.value}))}/></label>
         <label>Contraseña inicial (mínimo 12 caracteres)<CampoClave value={employeeForm.password} onChange={e=>setEmployeeForm(f=>({...f,password:e.target.value}))} autoComplete="new-password"/></label>
-        <label>Rol<select value={employeeForm.role} onChange={e=>setEmployeeForm(f=>({...f,role:e.target.value,permissions:PERMISOS_ROL[e.target.value]||[]}))}>
-          <option value="cashier">Cajera</option><option value="admin">Administrador</option><option value="branch">Sucursal</option><option value="kitchen">Cocina</option><option value="delivery">Delivery</option>
+        <label>Rol<select value={employeeForm.role} onChange={e=>setEmployeeForm(f=>({...f,role:e.target.value,permissions:(PERMISOS_ROL[e.target.value]||[]).filter(p=>allowedIds.has(p))}))}>
+          <option value="cashier">Cajera</option>{allowed&&<option value="admin">Administrador</option>}<option value="branch">Sucursal</option><option value="kitchen">Cocina</option><option value="delivery">Delivery</option>
         </select></label>
         <label>Sucursal<select value={employeeForm.branchId} onChange={e=>setEmployeeForm(f=>({...f,branchId:e.target.value}))}>
           {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
-        <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
+        <h3>Permisos operativos y especiales</h3>
+        <div className="permission-grid">{grantable.filter(([id])=>id!=='tecnico'||employeeForm.role==='admin').map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={employeeForm.permissions.includes(id)} onChange={e=>setEmployeeForm(f=>({...f,permissions:e.target.checked?[...f.permissions,id]:f.permissions.filter(v=>v!==id)}))}/>{label}
         </label>)}</div>
         <button className="btn primary" disabled={employeeSaving||!employeeForm.email.includes('@')||employeeForm.fullName.trim().length<2||employeeForm.password.length<12} onClick={createEmployee}>{employeeSaving?'Creando...':'Crear usuario'}</button>

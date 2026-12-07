@@ -1,5 +1,6 @@
 // Sushi Keiko: administración de empleados. SERVIDOR ÚNICAMENTE.
 import { createClient } from 'npm:@supabase/supabase-js@2.57.4';
+import {canCreateUser,authorizeUserCreation} from './policy.mjs';
 
 const allowedOrigin = Deno.env.get('KEIKO_ALLOWED_ORIGIN') || 'https://sistema-keiko.netlify.app';
 const headers = {'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json'};
@@ -20,10 +21,10 @@ Deno.serve(async req => {
     const {data:{user},error:authError} = await publicClient.auth.getUser(jwt);
     if (authError || !user) return reply({error:'Sesión inválida'},401);
     const adminClient = createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
-    const {data:owner,error:roleError} = await adminClient.from('profiles').select('id,role,active').eq('id',user.id).maybeSingle();
-    if (roleError || !owner?.active || owner.role !== 'owner') return reply({error:'Solo el dueño puede administrar estas cuentas'},403);
+    const {data:owner,error:roleError} = await adminClient.from('profiles').select('id,role,active,permissions').eq('id',user.id).maybeSingle();
     const body = await req.json();
     const action = String(body?.action || 'create');
+    if(roleError||!owner?.active||(action==='create'?!canCreateUser(owner):owner.role!=='owner')) return reply({error:'Permiso de administración de usuarios no concedido'},403);
     if (action === 'set_active') {
       const targetId = String(body?.userId || '');
       const active = body?.active;
@@ -64,6 +65,7 @@ Deno.serve(async req => {
     const branchId = String(body?.branchId || 'central');
     const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string) && (p !== 'tecnico' || role === 'manager')))] : [];
     if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || fullName.length<2 || fullName.length>120 || !allowedRoles.has(role) || branchId.length>100) return reply({error:'Datos del empleado inválidos'},400);
+    if (!Array.isArray(body?.permissions)||body.permissions.some((p:unknown)=>typeof p!=='string'||!allowedPages.has(p as string)||(p==='tecnico'&&role!=='manager'))||!authorizeUserCreation(owner,role,permissions)) return reply({error:'No puedes conceder ese rol o permiso'},403);
     const created = await adminClient.auth.admin.createUser({email,password,email_confirm:true});
     if (created.error || !created.data.user) return reply({error:'No se pudo crear el usuario (comprueba si el correo ya está registrado)'},400);
     const id = created.data.user.id;
