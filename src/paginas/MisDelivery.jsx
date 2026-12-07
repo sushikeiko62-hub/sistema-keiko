@@ -7,7 +7,7 @@ const states={assigned:'Asignado',on_way:'En camino',delivered:'Entregado'};
 const phone=o=>String(o.phone||'').replace(/[^0-9]/g,'');
 export default function MisDelivery(){
  const {db,user,operate,cloudConfigured}=useApp();const [notice,setNotice]=useState(''),[busy,setBusy]=useState(null);const seen=useRef(new Set());
- const orders=(db.orders||[]).filter(o=>o.driverId===user?.id&&o.branchId===user?.branchId&&o.origin==='delivery');
+ const orders=(db.orders||[]).filter(o=>o.driverId===user?.id&&o.branchId===db.settings.activeBranchId&&o.origin==='delivery');
  useEffect(()=>{const fresh=orders.filter(o=>o.deliveryStatus==='assigned'&&!seen.current.has(o.id));fresh.forEach(o=>seen.current.add(o.id));if(fresh.length)setNotice('Tienes '+fresh.length+' pedido(s) asignado(s).');},[db.orders,user?.id]);
  if(!cloudConfigured||user?.role!=='delivery'||!user.active)return <p className="error">Acceso exclusivo del repartidor.</p>;
  const change=async(o,status)=>{if(busy)return;setBusy(o.id);try{await operate('delivery_status_v5',{orderId:o.id,status,branchId:o.branchId});setNotice('Estado actualizado.');}catch(e){setNotice(e.message);}finally{setBusy(null);}};
