@@ -1,3 +1,4 @@
+import {redondearBs} from '../lib/redondeoBs';
 /**
  * Apertura de turno, métodos de cobro, gastos y cierre de caja.
  * Solo la cajera y el dueño manejan esta sección.
@@ -120,7 +121,7 @@ export default function Cash() {
               </label>
               <label>
                 Cantidad
-                <input type="number" min="0.01" value={amount} onChange={e => setAmount(e.target.value)} />
+                <input type="number" min="0.01" value={amount} onChange={e => setAmount(e.target.value)} />{currency==='Bs'&&<small>Movimiento a registrar: {moneyBs(redondearBs(amount||0))}</small>}
               </label>
               <label>
                 Motivo
@@ -130,7 +131,7 @@ export default function Cash() {
                 if (cloudConfigured) { try { await operate('cash_move', {sessionId: activeSession.id, type, currency, amount: Number(amount), reason, branchId: db.settings.activeBranchId }); setAmount(''); setReason(''); setNotice('Movimiento guardado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
-                  session.movements.push({ id: uid(), date: new Date().toISOString(), type, currency, amount: Number(amount), reason });
+                  session.movements.push({ id: uid(), date: new Date().toISOString(), type, currency, amount: currency==='Bs'?redondearBs(amount):Number(amount), originalAmount:Number(amount),roundingAdjustment:currency==='Bs'?redondearBs(amount)-Number(amount):0, reason });
                   return s;
                 });
                 setAmount('');
