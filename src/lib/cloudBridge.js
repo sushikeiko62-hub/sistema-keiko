@@ -51,16 +51,17 @@ export async function fetchOwnerContext() {
 }
 
 export async function readCloudState(profile) {
-  if (profile?.role !== 'owner') {
-    const { data, error } = await supabase.rpc('keiko_operator_snapshot');
-    if (error) throw Error(error.message);
-    return { payload: data.payload, revision: Number(data.revision) };
-  }
-  const { data, error } = await supabase.from('keiko_app_state')
-    .select('payload,revision,updated_at').eq('id', 'primary').maybeSingle();
-  if (error) throw error;
-  if (!data) throw Error('Falta el estado central en Supabase; consulta la migración 202612020001.');
-  return { payload: data.payload, revision: Number(data.revision) };
+  const {data,error}=await supabase.rpc('keiko_operator_snapshot');
+  if(error)throw error;
+  if(!data?.payload)throw Error('No se recibió el estado autorizado de la jornada.');
+  return {payload:data.payload,revision:Number(data.revision)};
+}
+
+export async function selectCloudJornada(mode,branchId=null){
+  const {data,error}=await supabase.rpc('keiko_select_jornada',{p_mode:mode,p_branch:branchId});
+  if(error)throw error;
+  if(!data?.userId)throw Error('No se confirmó la jornada.');
+  return data;
 }
 
 export async function commitCloudState(revision, state) {

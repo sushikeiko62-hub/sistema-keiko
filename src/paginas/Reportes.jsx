@@ -10,7 +10,7 @@ export default function Reportes(){
  const report=user?.role==='owner'?db:db.reportData;
  const allBranches=user?.role==='owner'||report?.allBranches===true;
  const reportBranches=report?.branches||[];
- const branch=allBranches?selectedBranch:(user?.branchId||'central');
+ const branch=allBranches?selectedBranch:(db.settings.activeBranchId||'');
  const dateMatch=date=>{const day=String(date||'').slice(0,10);return (!from||day>=from)&&(!to||day<=to);};
  const match=(o,date)=>(!branch||(o.branchId||'central')===branch)&&dateMatch(date);
  const fx=user?.role==='owner'?(db.fxTrades||[]).filter(t=>match(t,t.at)):[];

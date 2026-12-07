@@ -8,7 +8,7 @@ import { hayTasaVerificada, obtenerTasaBCV } from './servicios/tasaBCV';
 import { SEED } from './seed';
 import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
-import { fetchOwnerContext, readCloudState, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
+import { fetchOwnerContext, readCloudState, selectCloudJornada, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
 import {SESSION_KEY, validarJornada, jornadaVigente, conSede} from './lib/jornada';
 
@@ -160,6 +160,8 @@ export function AppProvider({ children }) {
   const [rawDb, setDb] = useState(loadDb);
   const [storedJornada,setStoredJornada]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(SESSION_KEY));}catch{return null;}});
   const jornadaRef=useRef(storedJornada);
+  const jornadaEpoch=useRef(0);
+  const selectingJornada=useRef(false);
   const authEpoch=useRef(0);
   const [cloudState, setCloudState] = useState({ loading: cloudConfigured, ready: false, error: '' });
   const cloudReadyRef = useRef(false);
@@ -222,16 +224,42 @@ export function AppProvider({ children }) {
   const user = rawDb.users.find(u=>u.id===userId&&u.active)||null;
   const jornada=jornadaVigente(user,rawDb.branches,storedJornada);
   const db=conSede(rawDb,jornada);
-  const seleccionarJornada=(mode,branchId=null)=>{const next=validarJornada(user,rawDb.branches,mode,branchId);jornadaRef.current=next;sessionStorage.setItem(SESSION_KEY,JSON.stringify(next));setStoredJornada(next);return next;};
-  const limpiarJornada=()=>{jornadaRef.current=null;sessionStorage.removeItem(SESSION_KEY);setStoredJornada(null);};
+  const guardarJornadaLocal=next=>{
+    jornadaRef.current=next||null;
+    if(next)sessionStorage.setItem(SESSION_KEY,JSON.stringify(next));
+    else sessionStorage.removeItem(SESSION_KEY);
+    setStoredJornada(next||null);
+  };
+  const limpiarJornada=()=>{jornadaEpoch.current++;guardarJornadaLocal(null);};
+  const seleccionarJornada=async(mode,branchId=null)=>{
+    if(!cloudConfigured){const next=validarJornada(user,rawDb.branches,mode,branchId);guardarJornadaLocal(next);return next;}
+    if(selectingJornada.current)throw Error('Ya se está confirmando la jornada.');
+    const current=cloudDbRef.current?.users.find(x=>x.id===cloudOwnerRef.current?.id);
+    validarJornada(current,cloudDbRef.current?.branches||[],mode,branchId);
+    selectingJornada.current=true;
+    const epoch=authEpoch.current;
+    jornadaEpoch.current++;
+    const task=cloudWriteQueue.current.then(async()=>{
+      if(epoch!==authEpoch.current||!cloudReadyRef.current)throw Error('Inicia sesión nuevamente.');
+      const next=await selectCloudJornada(mode,branchId);
+      if(epoch!==authEpoch.current)throw Error('La sesión cambió.');
+      const ok=await fetchCloud();
+      if(!ok||JSON.stringify(jornadaRef.current)!==JSON.stringify(next)) {
+        if(jornadaRef.current?.userId!==next.userId||jornadaRef.current?.mode!==next.mode||jornadaRef.current?.branchId!==next.branchId||jornadaRef.current?.day!==next.day)throw Error('No se confirmó la sede. Vuelve a seleccionarla.');
+      }
+      return next;
+    });
+    cloudWriteQueue.current=task.catch(()=>{});
+    try{return await task;}finally{selectingJornada.current=false;}
+  };
   useEffect(() => {
     if (!cloudConfigured) localStorage.setItem(KEY, JSON.stringify(rawDb));
   }, [rawDb]);
 
   const fetchCloud = async () => {
-    const epoch=authEpoch.current;
+    const epoch=authEpoch.current,workEpoch=jornadaEpoch.current;
     const ctx = await fetchOwnerContext();
-    if(epoch!==authEpoch.current)return false;
+    if(epoch!==authEpoch.current||workEpoch!==jornadaEpoch.current)return false;
     if (!ctx) {
       cloudReadyRef.current = false;
       cloudOwnerRef.current = null;
@@ -240,7 +268,7 @@ export function AppProvider({ children }) {
       return false;
     }
     const snapshot = await readCloudState(ctx.current);
-    if(epoch!==authEpoch.current)return false;
+    if(epoch!==authEpoch.current||workEpoch!==jornadaEpoch.current)return false;
     if(cloudOwnerRef.current?.id===ctx.current.id&&snapshot.revision<cloudRevisionRef.current)return true;
     cloudProfilesRef.current = ctx.profiles;
     cloudOwnerRef.current = ctx.current;
@@ -248,6 +276,7 @@ export function AppProvider({ children }) {
     cloudRevisionRef.current = snapshot.revision;
     cloudReadyRef.current = true;
     setDb(cloudDbRef.current);
+    guardarJornadaLocal(snapshot.payload.workSession||null);
     setUserId(ctx.user.id);
     setCloudState({ loading: false, ready: true, error: '' });
     return true;
@@ -283,7 +312,7 @@ export function AppProvider({ children }) {
       if (polling || !cloudReadyRef.current || !cloudOwnerRef.current) return;
       polling = true;
       try {
-        const previous = cloudOwnerRef.current;
+        const previous = cloudOwnerRef.current,workEpoch=jornadaEpoch.current;
         if (previous.role !== 'owner') {
           const {data:profile,error} = await supabase.from('profiles')
             .select('id,full_name,username,role,permissions,active,branch_id').eq('id',previous.id).maybeSingle();
@@ -304,13 +333,17 @@ export function AppProvider({ children }) {
           }
         }
         const snapshot = await readCloudState(cloudOwnerRef.current);
-        if (!active || snapshot.revision === cloudRevisionRef.current) return;
-        // La cola evita sustituir un cambio que aún está siendo guardado.
+        const workChanged=JSON.stringify(snapshot.payload.workSession||null)!==JSON.stringify(cloudDbRef.current?.workSession||null);
+        const driversChanged=JSON.stringify(snapshot.payload.deliveryDrivers||[])!==JSON.stringify(cloudDbRef.current?.deliveryDrivers||[]);
+        if (!active || (snapshot.revision===cloudRevisionRef.current&&!workChanged&&!driversChanged)) return;
+        // La cola y la época evitan sustituir datos de otra jornada aunque la revisión POS no cambie.
         await cloudWriteQueue.current;
-        if (!active || !cloudReadyRef.current || cloudOwnerRef.current?.id!==previous.id || snapshot.revision <= cloudRevisionRef.current) return;
+        if (!active || workEpoch!==jornadaEpoch.current || !cloudReadyRef.current || cloudOwnerRef.current?.id!==previous.id || snapshot.revision < cloudRevisionRef.current) return;
+        if(snapshot.revision===cloudRevisionRef.current&&JSON.stringify(snapshot.payload.workSession||null)===JSON.stringify(cloudDbRef.current?.workSession||null)&&JSON.stringify(snapshot.payload.deliveryDrivers||[])===JSON.stringify(cloudDbRef.current?.deliveryDrivers||[]))return;
         cloudRevisionRef.current = snapshot.revision;
         cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
         setDb(cloudDbRef.current);
+        guardarJornadaLocal(snapshot.payload.workSession||null);
       } catch (error) {
         if (active) {
           // Ante un fallo de autorización o sesión, no conservar pantallas abiertas.
@@ -425,7 +458,7 @@ export function AppProvider({ children }) {
       const ok=await fetchCloud();if(!ok)return false;
       if(mode==='admin'){
         const u=cloudDbRef.current.users.find(x=>x.id===cloudOwnerRef.current.id);
-        const j=validarJornada(u,cloudDbRef.current.branches,'admin');jornadaRef.current=j;setStoredJornada(j);sessionStorage.setItem(SESSION_KEY,JSON.stringify(j));
+        validarJornada(u,cloudDbRef.current.branches,'admin');await seleccionarJornada('admin');
       }
       return true;
     }

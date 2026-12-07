@@ -62,9 +62,10 @@ Deno.serve(async req => {
     const email = String(body?.email || '').trim().toLowerCase();
     const fullName = String(body?.fullName || '').trim();
     const role = String(body?.role || '');
-    const branchId = String(body?.branchId || 'central');
+    // Compatibilidad de esquema: no hay sucursal asignada al perfil.
+    const branchId = 'sin-sede';
     const permissions = Array.isArray(body?.permissions) ? [...new Set(body.permissions.filter((p:unknown)=>typeof p==='string' && allowedPages.has(p as string) && (p !== 'tecnico' || role === 'manager')))] : [];
-    if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || fullName.length<2 || fullName.length>120 || !allowedRoles.has(role) || branchId.length>100) return reply({error:'Datos del empleado inválidos'},400);
+    if (!/^\S+@\S+\.\S+$/.test(email) || email.length>254 || fullName.length<2 || fullName.length>120 || !allowedRoles.has(role)) return reply({error:'Datos del empleado inválidos'},400);
     if (!Array.isArray(body?.permissions)||body.permissions.some((p:unknown)=>typeof p!=='string'||!allowedPages.has(p as string)||(p==='tecnico'&&role!=='manager'))||!authorizeUserCreation(owner,role,permissions)) return reply({error:'No puedes conceder ese rol o permiso'},403);
     const created = await adminClient.auth.admin.createUser({email,password,email_confirm:true});
     if (created.error || !created.data.user) return reply({error:'No se pudo crear el usuario (comprueba si el correo ya está registrado)'},400);
