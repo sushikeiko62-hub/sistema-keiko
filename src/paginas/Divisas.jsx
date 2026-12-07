@@ -1,19 +1,24 @@
 /** Compra y venta de dólares: solo operaciones liquidadas en caja, sin préstamos. */
-import {useMemo,useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import {balanceTurno,validarDivisas} from '../lib/finance';
 import {Heading,Empty} from '../componentes/Comunes';
 import {moneyBs,money,useApp} from '../store';
 import {supabase} from '../lib/supabase';
 
 export default function Divisas(){
- const {db,user,activeSession,cloudConfigured,refreshCloud}=useApp();
+ const {db,user,jornada,cloudConfigured,refreshCloud}=useApp();
  const allowed=!!user && (user.role==='owner' || user.permissions?.includes('divisas'));
  const [kind,setKind]=useState('buy'),[usd,setUsd]=useState(''),[rate,setRate]=useState(''),[person,setPerson]=useState('');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [latest,setLatest]=useState(null);
  const pendingRequest=useRef(null); // Mantener el ID si falla la red y se reintenta la misma operación.
- const branchId=db.settings.activeBranchId||'central';
- const available=useMemo(()=>balanceTurno(activeSession,db.orders,branchId),[activeSession,db.orders,branchId]);
+ const global=jornada?.mode==='admin';
+ const [cashBranch,setCashBranch]=useState('');
+ const branchId=global?cashBranch:db.settings.activeBranchId;
+ const cashRows=cloudConfigured?(db.fxCash||[]):db.sessions.filter(s=>!s.closedAt).map(s=>({sessionId:s.id,branchId:s.branchId,...balanceTurno(s,db.orders,s.branchId)}));
+ const cash=cashRows.find(s=>s.branchId===branchId);
+ const activeSession=cash?{id:cash.sessionId}:null;
+ const available=cash?{bs:Number(cash.bs),usd:Number(cash.usd)}:{bs:0,usd:0};
  const validation=validarDivisas({kind,usd,rate,person},available);
  const amountUsd=Number(usd),effectiveRate=Number(rate),amountBs=validation.bs||0;
  const valid=validation.ok||validation.reason==='Saldo insuficiente';
@@ -40,7 +45,7 @@ export default function Divisas(){
  <section className="panel">
   <p className="help">La tasa propia de la operación Bs/USD es independiente de la tasa euro BCV usada para cobrar ventas del restaurante. No se permiten préstamos ni operaciones a crédito.</p>
   {!cloudConfigured&&<p className="error">Este módulo requiere Supabase para guardar una transacción verificada.</p>}
-  {!activeSession&&<p className="error">Abre caja en la sucursal antes de registrar compra o venta.</p>}
+  {global&&<label>Caja de origen de la operación<select value={cashBranch} onChange={e=>{setCashBranch(e.target.value);pendingRequest.current=null;}}><option value="">Selecciona una caja abierta</option>{db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}{cashRows.some(s=>s.branchId===b.id)?' · Caja abierta':' · Caja cerrada'}</option>)}</select></label>}{!activeSession&&<p className="help">Para comprar o vender efectivo, identifica una caja abierta. El historial consolidado no requiere elegir sede.</p>}
   <div className="stats-grid">
    <div className="panel"><small>Bolívares disponibles en caja</small><h2>{moneyBs(available.bs)}</h2></div>
    <div className="panel"><small>Dólares disponibles en caja</small><h2>{money(available.usd)}</h2></div>
@@ -55,7 +60,7 @@ export default function Divisas(){
   {message&&<p className="feedback" role="status">{message}</p>}
   {latest&&<p className="help">Última operación: {latest.kind==='buy'?'Compra':'Venta'} · {money(latest.usd)} · {moneyBs(latest.bs)}.</p>}
  </section>
- <section className="panel"><h2>Historial de operaciones</h2>
+ <section className="panel"><h2>Historial de operaciones {global?'consolidado':''}</h2>
   {(db.fxTrades||[]).length ? (db.fxTrades||[]).map(t=><div className="list-line" key={t.id}><div><strong>{t.kind==='buy'?'Compra':'Venta'} · {money(t.usd)}</strong><small>{t.person} · {new Date(t.at).toLocaleString('es-VE')} · {t.branchId}</small></div><strong>{moneyBs(t.bs)}</strong></div>) : <Empty text="Todavía no hay operaciones visibles para este usuario."/>}
  </section>
  </>;
