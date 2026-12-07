@@ -1,0 +1,35 @@
+BEGIN;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005601','global-manager@example.invalid','{}','{}'),('00000000-0000-4000-8000-000000005602','global-worker@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005601','global-manager@example.invalid','Admin QA','manager','central','["sucursal","empleados","nomina","vales","divisas","gastos","reportes","caja"]',true),('00000000-0000-4000-8000-000000005602','global-worker@example.invalid','Caja QA','cashier','central','["ventas","caja"]',true);
+UPDATE public.keiko_app_state SET payload=payload||'{"branches":[{"id":"central","name":"A","active":true},{"id":"other","name":"B","active":true}],"ingredients":[{"id":"i","name":"Arroz","stock":10,"unit":"kg","unitCostUsd":2}],"employees":[{"id":"e1","name":"Uno","active":true,"branchId":"central","payMode":"salary","salaryCents":70000,"salaryBs":700,"payScheduledDays":7},{"id":"e2","name":"Dos","active":true,"branchId":"other","payMode":"salary","salaryCents":70000,"salaryBs":700,"payScheduledDays":7}],"employeeAdvances":[{"id":"a1","employeeId":"e1","branchId":"central","currency":"VES","amount":10000,"balance":10000,"at":"2026-12-01"},{"id":"a2","employeeId":"e1","branchId":"other","currency":"VES","amount":10000,"balance":10000,"at":"2026-12-02"}],"employeePurchases":[],"payroll":[],"expenses":[],"suppliers":[],"stockMovements":[],"inventoryClosings":[],"fxTrades":[],"orders":[],"sessions":[{"id":"s1","branchId":"central","openingBs":10000,"openingUsd":100,"openedAt":"2026-12-01T00:00:00Z","movements":[]},{"id":"s2","branchId":"other","openingBs":10000,"openingUsd":100,"openedAt":"2026-12-01T00:00:00Z","movements":[]}]}'::jsonb WHERE id='primary';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005601',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005601","session_id":"00000000-0000-4000-8000-000000005611","role":"authenticated"}',true);
+SELECT public.keiko_select_jornada('admin',NULL);
+DO $$ DECLARE v jsonb; r bigint; BEGIN
+ v:=public.keiko_operator_snapshot(); r:=(v->>'revision')::bigint;
+ IF jsonb_array_length(v#>'{payload,employees}')<>2 OR jsonb_array_length(v#>'{payload,employeeAdvances}')<>2 OR jsonb_array_length(v#>'{payload,fxCash}')<>2 OR v#>>'{payload,reportData,globalFinance}'<>'true' OR v#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Admin central snapshot incorrect';END IF;
+ PERFORM public.keiko_operate('stock_move','{"ingredientId":"i","quantity":2,"kind":"entrada","reason":"Compra central","branchId":null}',gen_random_uuid());
+ PERFORM public.keiko_employee_operate('employee_register','{"name":"Nuevo QA","salaryBs":500,"branchId":null}',gen_random_uuid());
+ PERFORM public.keiko_employee_operate('attendance_mark','{"employeeId":"e2","branchId":null}',gen_random_uuid());
+ v:=public.keiko_operator_snapshot();r:=(v->>'revision')::bigint;
+ PERFORM public.keiko_finance_write('expense_create','{"type":"purchase","description":"Compra común","currency":"VES","total":10000,"paid":10000,"method":"Efectivo Bs","cashBranchId":"other"}',r);
+ PERFORM public.keiko_finance_write('payroll_pay','{"employeeId":"e1","period":"2026-S49","absentDays":0,"advanceCents":15000,"method":"Pago móvil","reason":"","expectedNet":55000}',r+1);
+ PERFORM public.keiko_finance_write('advance_create','{"employeeId":"e2","amount":5000,"method":"Efectivo Bs","cashBranchId":"central","reason":"Vale QA"}',r+2);
+ PERFORM public.keiko_fx_trade(gen_random_uuid(),'buy','other','s2',10,100,'QA');
+ BEGIN PERFORM public.keiko_operate('open_shift','{"branchId":"other","openingBs":0,"openingUsd":0}',gen_random_uuid());RAISE EXCEPTION 'Operación presencial sin sede aceptada';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+RESET ROLE;
+DO $$ DECLARE s jsonb;BEGIN SELECT payload INTO s FROM public.keiko_app_state WHERE id='primary';
+ IF (s#>>'{ingredients,0,stock}')::numeric<>12 OR jsonb_array_length(s->'employees')<>3 OR s#>>'{employees,2,branchId}' IS NOT NULL OR (s#>>'{payroll,0,netBs}')::numeric<>550 OR (s#>>'{employeeAdvances,0,balance}')::numeric<>0 OR (s#>>'{employeeAdvances,1,balance}')::numeric<>5000 OR jsonb_array_length(s#>'{sessions,0,movements}')<>1 OR jsonb_array_length(s#>'{sessions,1,movements}')<>3 THEN RAISE EXCEPTION 'Central accounting incorrect';END IF;
+END $$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005602',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005602","session_id":"00000000-0000-4000-8000-000000005612","role":"authenticated"}',true);
+SELECT public.keiko_select_jornada('worker','central');
+DO $$ BEGIN
+ IF jsonb_array_length(public.keiko_operator_snapshot()#>'{payload,employees}')<>0 OR public.keiko_operator_snapshot()#>'{payload,fxCash}' IS NOT NULL THEN RAISE EXCEPTION 'Unauthorized finance exposure';END IF;
+ BEGIN PERFORM public.keiko_operate('stock_move','{"branchId":null}',gen_random_uuid());RAISE EXCEPTION 'Unauthorized stock accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+ROLLBACK;
+SELECT 'Administración central, inventario, personal, nómina, vales, divisas, gastos y seguridad: aprobados' resultado;
