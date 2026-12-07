@@ -2,7 +2,7 @@
  * Alta de personal y configuración del negocio.
  * Aquí el dueño controla usuarios, permisos básicos y ajustes generales.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Settings } from 'lucide-react';
 import { roles } from '../roles';
 import { PERMISOS_CONFIGURABLES, PERMISOS_ROL } from '../permisos';
@@ -16,7 +16,16 @@ export default function UsersPage() {
   const { db, update, cloudConfigured, user, refreshCloud } = useApp();
   const [cloudEditing,setCloudEditing]=useState(null);
   const [cloudNotice,setCloudNotice]=useState('');
-  const [employeeForm,setEmployeeForm]=useState({fullName:'',email:'',password:'',role:'cashier',branchId:'central',permissions:['ventas','caja','mesas']});
+  const [workRegister,setWorkRegister]=useState([]),[workError,setWorkError]=useState('');
+  const readRegister=cloudConfigured&&user?.active&&(user.role==='owner'||(user.role==='admin'&&user.permissions?.includes('usuarios')));
+  useEffect(()=>{
+    if(!readRegister){setWorkRegister([]);return;}
+    let cancelled=false;
+    const load=async()=>{try{const {data,error}=await supabase.rpc('keiko_jornadas_hoy');if(cancelled)return;if(error)throw error;setWorkRegister(Array.isArray(data)?data:[]);setWorkError('');}catch(e){if(!cancelled){setWorkRegister([]);setWorkError(e.message||'No se pudo consultar las jornadas');}}};
+    load();const timer=setInterval(load,10000);return()=>{cancelled=true;clearInterval(timer);};
+  },[readRegister,user?.id]);
+
+  const [employeeForm,setEmployeeForm]=useState({fullName:'',email:'',password:'',role:'cashier',permissions:['ventas','caja','mesas']});
   const [employeeSaving,setEmployeeSaving]=useState(false);
   const [resetTarget,setResetTarget]=useState(null);
   const [resetPassword,setResetPassword]=useState('');
@@ -52,8 +61,7 @@ export default function UsersPage() {
       if (!allowed || !chosen || chosen.role === 'owner') return;
       try {
         const {error} = await supabase.from('profiles').update({
-          permissions: cloudEditing.permissions,
-          branch_id: cloudEditing.branchId
+          permissions: cloudEditing.permissions
         }).eq('id', chosen.id);
         if(error) throw error;
         await refreshCloud();
@@ -68,7 +76,7 @@ export default function UsersPage() {
         const {data,error} = await supabase.functions.invoke('keiko-admin-users',{body:{action:'create',...employeeForm,permissions:employeeForm.permissions.filter(p=>allowedIds.has(p)&&(p!=='tecnico'||employeeForm.role==='admin')),role:employeeForm.role==='admin'?'manager':employeeForm.role}});
         if (error || !data?.ok) throw Error(data?.error || error?.message || 'No se pudo crear la cuenta');
         await refreshCloud();
-        setEmployeeForm({fullName:'',email:'',password:'',role:'cashier',branchId:'central',permissions:['ventas','caja','mesas']});
+        setEmployeeForm({fullName:'',email:'',password:'',role:'cashier',permissions:['ventas','caja','mesas']});
         setCloudNotice('Empleado creado correctamente en Supabase.');
       } catch(e) {setCloudNotice('Error al crear: '+e.message);}
       finally {setEmployeeSaving(false);}
@@ -94,9 +102,8 @@ export default function UsersPage() {
         <label>Rol<select value={employeeForm.role} onChange={e=>setEmployeeForm(f=>({...f,role:e.target.value,permissions:(PERMISOS_ROL[e.target.value]||[]).filter(p=>allowedIds.has(p))}))}>
           <option value="cashier">Cajera</option>{allowed&&<option value="admin">Administrador</option>}<option value="branch">Sucursal</option><option value="kitchen">Cocina</option><option value="delivery">Delivery</option>
         </select></label>
-        <label>Sucursal<select value={employeeForm.branchId} onChange={e=>setEmployeeForm(f=>({...f,branchId:e.target.value}))}>
-          {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+
+        <p className="help">Sin sede fija: cada empleado selecciona su sucursal al comenzar la jornada.</p>
         <h3>Permisos operativos y especiales</h3>
         <div className="permission-grid">{grantable.filter(([id])=>id!=='tecnico'||employeeForm.role==='admin').map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={employeeForm.permissions.includes(id)} onChange={e=>setEmployeeForm(f=>({...f,permissions:e.target.checked?[...f.permissions,id]:f.permissions.filter(v=>v!==id)}))}/>{label}
@@ -105,18 +112,17 @@ export default function UsersPage() {
       </section>}
       <section className="panel narrow">
         <h2>Cuentas existentes</h2>
+        {readRegister&&<><h3>Registro de sede de hoy</h3><p className="help">Última sede confirmada por cada persona durante el día en Venezuela; no indica conexión en tiempo real.</p>{workError?<p className="error" role="alert">{workError}</p>:<div>{db.users.filter(u=>u.active).map(u=>{const j=workRegister.find(w=>w.userId===u.id);return <div key={u.id} className="list-line"><strong>{u.name}</strong><span>{!j?'Sin jornada registrada':j.branchId?(db.branches.find(b=>b.id===j.branchId)?.name||'Sede registrada'):'Administración · sin sede'}{j?.selectedAt&&' · '+new Date(j.selectedAt).toLocaleTimeString('es-VE',{timeZone:'America/Caracas',hour:'2-digit',minute:'2-digit'})}</span></div>})}</div>}</>}
         <p className="help">El alta de una cuenta se realiza en Supabase Auth; aquí el dueño gestiona los perfiles que ya están registrados. Ninguna contraseña se guarda en el navegador.</p>
         {db.users.map(u => <div className="list-line" key={u.id}>
-          <div><strong>{u.name}</strong><small>{u.role} · {u.branchId || 'central'} · {u.active ? 'Activo' : 'Inactivo'}</small></div>
-          {allowed && u.role !== 'owner' && <div className="row"><button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,branchId:u.branchId||'central',permissions:[...(u.permissions||[])]})}>Permisos</button><button className="btn muted" onClick={()=>{setResetTarget(u.id);setResetPassword('')}}>Cambiar clave</button><button className="btn muted" disabled={!!accessSaving} onClick={()=>changeAccess(u,!u.active)}>{accessSaving===u.id?'Guardando…':u.active?'Desactivar acceso':'Reactivar acceso'}</button></div>}
+          <div><strong>{u.name}</strong><small>{u.role} · Sin sede fija · {u.active ? 'Activo' : 'Inactivo'}</small></div>
+          {allowed && u.role !== 'owner' && <div className="row"><button className="btn muted" onClick={()=>setCloudEditing({id:u.id,active:u.active,permissions:[...(u.permissions||[])]})}>Permisos</button><button className="btn muted" onClick={()=>{setResetTarget(u.id);setResetPassword('')}}>Cambiar clave</button><button className="btn muted" disabled={!!accessSaving} onClick={()=>changeAccess(u,!u.active)}>{accessSaving===u.id?'Guardando…':u.active?'Desactivar acceso':'Reactivar acceso'}</button></div>}
         </div>)}
       </section>
       {resetTarget && <section className="panel narrow"><h2>Cambiar contraseña del empleado</h2><p className="help">Solo el dueño. La contraseña anterior no se muestra ni se necesita.</p><label>Nueva contraseña<CampoClave value={resetPassword} onChange={e=>setResetPassword(e.target.value)} autoComplete="new-password" /></label><div className="row"><button className="btn muted" onClick={()=>{setResetTarget(null);setResetPassword('')}}>Cancelar</button><button className="btn primary" disabled={passwordSaving||resetPassword.length<12} onClick={resetEmployeePassword}>{passwordSaving?'Guardando...':'Guardar nueva clave'}</button></div></section>}
       {cloudEditing && chosen && <section className="panel narrow">
         <h2>Editar permisos de {chosen.name}</h2>
-        <label>Sucursal<select value={cloudEditing.branchId} onChange={e=>setCloudEditing(s=>({...s,branchId:e.target.value}))}>
-          {db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
-        </select></label>
+
         <p className="help">Estado de acceso: {chosen.active?'Activo':'Inactivo'}. Usa el botón Desactivar/Reactivar de la lista de cuentas.</p>
         <div className="permission-grid">{PERMISOS_CONFIGURABLES.map(([id,label])=><label className="permission-check" key={id}>
           <input type="checkbox" checked={cloudEditing.permissions.includes(id)} onChange={e=>setCloudEditing(s=>({...s,permissions:e.target.checked?[...new Set([...s.permissions,id])]:s.permissions.filter(p=>p!==id)}))}/>{label}
