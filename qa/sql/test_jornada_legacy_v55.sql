@@ -1,0 +1,27 @@
+BEGIN;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005801','legacy-qa@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005801','legacy-qa@example.invalid','Legacy QA','cashier','central','["ventas","menu","caja"]',true);
+INSERT INTO keiko_private.jornada_legacy_window(user_id,branch_id,expires_at) VALUES('00000000-0000-4000-8000-000000005801','central',now()+interval '48 hours');
+UPDATE public.keiko_app_state SET payload=payload||'{"branches":[{"id":"central","name":"Principal","active":true},{"id":"other","name":"Higuerote","active":true}],"sessions":[],"orders":[{"id":"old-a","branchId":"central","status":"pending"},{"id":"old-b","branchId":"other","status":"pending"}],"products":[]}'::jsonb WHERE id='primary';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005801',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005801","session_id":"00000000-0000-4000-8000-000000005811","role":"authenticated"}',true);
+DO $$ DECLARE v jsonb; BEGIN
+ v:=public.keiko_operator_snapshot();
+ IF v#>>'{payload,orders,0,id}' IS DISTINCT FROM 'old-a' OR jsonb_array_length(v#>'{payload,orders}')<>1 OR v#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Legacy read incorrectly expanded'; END IF;
+ PERFORM public.keiko_catalog_write('product_save','{"id":"legacy-product","name":"QA","description":"","category":"Rolls","price":12,"image":"","available":true,"special":false}',(v->>'revision')::bigint);
+ BEGIN PERFORM public.keiko_operate('open_shift','{"branchId":"other","openingBs":0,"openingUsd":0}',gen_random_uuid());RAISE EXCEPTION 'Legacy cross branch accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.keiko_select_jornada('worker','other');
+ v:=public.keiko_operator_snapshot();
+ IF v#>>'{payload,orders,0,id}' IS DISTINCT FROM 'old-b' OR v#>>'{payload,workSession,branchId}' IS DISTINCT FROM 'other' THEN RAISE EXCEPTION 'Switch failed';END IF;
+ BEGIN PERFORM public.keiko_operate('open_shift','{"branchId":"central","openingBs":0,"openingUsd":0}',gen_random_uuid());RAISE EXCEPTION 'Old branch accepted after selection';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005801","session_id":"00000000-0000-4000-8000-000000005812","role":"authenticated"}',true);
+DO $$ BEGIN IF jsonb_array_length(public.keiko_operator_snapshot()#>'{payload,orders}')<>0 THEN RAISE EXCEPTION 'Legacy fallback revived';END IF;END $$;
+RESET ROLE;
+DELETE FROM keiko_private.work_jornadas WHERE user_id='00000000-0000-4000-8000-000000005801';
+UPDATE keiko_private.jornada_legacy_window SET expires_at=now()-interval '1 minute' WHERE user_id='00000000-0000-4000-8000-000000005801';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN IF jsonb_array_length(public.keiko_operator_snapshot()#>'{payload,orders}')<>0 THEN RAISE EXCEPTION 'Expired fallback accepted';END IF;END $$;
+ROLLBACK;
+SELECT 'Transición temporal: misma sede anterior, nuevo registro desactiva compatibilidad, caducidad aprobada' resultado;
