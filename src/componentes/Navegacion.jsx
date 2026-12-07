@@ -119,13 +119,16 @@ function Login() {
 }
 
 function SeleccionJornada({user,branches,seleccionarJornada,logout}){
- const [branch,setBranch]=useState(''),[error,setError]=useState('');
+ const [branch,setBranch]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const confirm=async(mode,id=null)=>{if(busy)return;setBusy(true);setError('');try{await seleccionarJornada(mode,id);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const options=sedesAutorizadas(user,branches);
- return <div className="login-screen"><div className="login-card"><img src={logoKeiko} alt="Keiko Sushi CCS" className="login-logo"/><h1>Selecciona tu sede</h1><p>¿En qué sede trabajas hoy?</p><label>Sede de trabajo<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Selecciona sede autorizada</option>{options.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><button className="btn primary full" disabled={!branch} onClick={()=>{try{seleccionarJornada('worker',branch);}catch(e){setError(e.message);}}}>Confirmar sede</button>{esAdministrador(user)&&<button className="btn muted full" onClick={()=>seleccionarJornada('admin')}>Administrador · sin sede</button>}{!options.length&&<p className="error">No hay una sede activa autorizada. Contacta al dueño.</p>}{error&&<p className="error">{error}</p>}<button className="btn muted full" onClick={logout}>Cerrar sesión</button></div></div>;
+ return <div className="login-screen"><div className="login-card"><img src={logoKeiko} alt="Keiko Sushi CCS" className="login-logo"/><h1>Selecciona tu sede</h1><p>¿En qué sede trabajas hoy?</p><label>Sede de trabajo<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Selecciona sede autorizada</option>{options.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><button className="btn primary full" disabled={!branch||busy} onClick={()=>confirm('worker',branch)}>Confirmar sede</button>{esAdministrador(user)&&<button className="btn muted full" disabled={busy} onClick={()=>confirm('admin')}>Administrador · sin sede</button>}{!options.length&&<p className="error">No hay una sede activa autorizada. Contacta al dueño.</p>}{error&&<p className="error">{error}</p>}<button className="btn muted full" onClick={logout}>Cerrar sesión</button></div></div>;
 }
 export default function Shell() {
   const { db, user, logout, jornada, seleccionarJornada, bcvStatus, cloudConfigured, cloudState } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(()=>window.innerWidth>900);
+  const [branchBusy,setBranchBusy]=useState(false),[branchError,setBranchError]=useState('');
+  const changeBranch=async(id)=>{if(branchBusy)return;setBranchBusy(true);setBranchError('');try{await seleccionarJornada('admin',id||null);}catch(e){setBranchError(e.message);}finally{setBranchBusy(false);}};
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -221,7 +224,7 @@ export default function Shell() {
 
         <main>
           {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
-          <section className="work-branch-bar"><strong>{jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&<label>Sede para operar <select value={jornada.branchId||''} onChange={e=>seleccionarJornada('admin',e.target.value||null)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</section>
+          <section className="work-branch-bar"><strong>{jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
           {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />
