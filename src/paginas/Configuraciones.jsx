@@ -1,3 +1,4 @@
+import {tasaOperativaBs,REGLA_BS} from '../lib/redondeoBs';
 import {useState} from 'react';
 import { ExternalLink, Settings } from 'lucide-react';
 import { moneyBs, useApp, KEY } from '../store';
@@ -77,8 +78,8 @@ function SettingsPanel() {
           <p className="help">Disponible únicamente cuando falla la consulta automática. Registra fuente manual, moneda, fecha y usuario autorizador. No se presenta como cotización automática verificada.</p>
           <label>Bolívares por 1 euro (EUR/VES)<input type="number" min="0.0001" step="0.0001" value={manualEuro} onChange={e=>setManualEuro(e.target.value)}/></label>
           <button className="btn muted" disabled={!Number.isFinite(Number(manualEuro))||Number(manualEuro)<=0||Number(manualEuro)>1000000} onClick={async()=>{
-            const value=Number(manualEuro);
-            const saved=await update(state=>({...state,settings:{...state.settings,bsPerUsd:value,bcvRateMeta:{fuente:'Manual autorizada',moneda:'EUR',manual:true,autorizadoPor:user.id,fechaVigencia:new Date().toISOString().slice(0,10),consultadoEn:new Date().toISOString()}}}));
+            const original=Number(manualEuro),value=tasaOperativaBs(original);
+            const saved=await update(state=>({...state,settings:{...state.settings,bsPerUsd:value,bcvRateMeta:{fuente:'Manual autorizada',tasaOriginal:original,reglaRedondeo:REGLA_BS,moneda:'EUR',manual:true,autorizadoPor:user.id,fechaVigencia:new Date().toISOString().slice(0,10),consultadoEn:new Date().toISOString()}}}));
             setManualStatus(saved?'Tasa manual guardada con auditoría de autor.':'No se pudo guardar la tasa manual.');
             if(saved)setManualEuro('');
           }}>Guardar tasa manual de emergencia</button>

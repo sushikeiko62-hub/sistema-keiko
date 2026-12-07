@@ -36,7 +36,8 @@ test('fallback BCV consulta euros y nunca dólares', async () => {
  };
  try {
   const result=await obtenerTasaBCV();
-  assert.equal(result.bsPerUsd,235.55);
+  assert.equal(result.bsPerUsd,236);
+  assert.equal(result.meta.tasaOriginal,235.55);
   assert.equal(result.meta.moneda,'EUR');
   assert.deepEqual(urls,[
    'https://bcv.today/api/v1/rate.json',

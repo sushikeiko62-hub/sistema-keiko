@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {redondearBs,redondearCentimosBs,centimosMoneda,detalleRedondeoBs,tasaOperativaBs} from './redondeoBs.js';
+test('umbral de cinco céntimos, no cincuenta',()=>{for(const [n,w] of [[1012.04,1012],[1012.05,1013],[1012.07,1013],[1012.99,1013],[1012,1012],[0.04,0],[0.05,1],[-1012.05,-1013]])assert.equal(redondearBs(n),w);});
+test('céntimos exactos y USD sin cambio',()=>{assert.equal(redondearCentimosBs(101205),101300);assert.equal(centimosMoneda('10.05','USD'),1005);assert.equal(centimosMoneda('10.05','VES'),1100);});
+test('auditoría y tasa original separadas',()=>{assert.deepEqual(detalleRedondeoBs(1012.07),{regla:'bs-entero-umbral-05-v1',originalBs:1012.07,importeBs:1013,ajusteBs:0.93});assert.equal(tasaOperativaBs(null),null);assert.equal(tasaOperativaBs(1012.05),1013);});

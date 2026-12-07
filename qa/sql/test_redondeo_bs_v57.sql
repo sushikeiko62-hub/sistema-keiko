@@ -1,0 +1,33 @@
+BEGIN;
+DO $$ DECLARE c jsonb;BEGIN
+ IF keiko_private.round_bs(1012.04)<>1012 OR keiko_private.round_bs(1012.05)<>1013 OR keiko_private.round_bs(1012.07)<>1013 OR keiko_private.round_bs(1012.049)<>1012 OR keiko_private.round_bs(-1012.05)<>-1013 THEN RAISE EXCEPTION 'Regla de redondeo incorrecta';END IF;
+ c:=keiko_private.cobro_keiko('[{"method":"Efectivo USD","amountEntered":1},{"method":"Efectivo Bs","amountEntered":1100}]',1013,2);
+ IF (c#>>'{payments,1,changeBs}')::numeric<>87 OR (c#>>'{payments,1,cashImpactBs}')::numeric<>1013 OR (c#>>'{payments,1,amountUsd}')::numeric<>1 THEN RAISE EXCEPTION 'Cobro mixto incorrecto';END IF;
+ c:=keiko_private.cobro_keiko('[{"method":"Efectivo Bs","amountEntered":1500}]',1013,1.01);
+ IF (c#>>'{payments,0,cashImpactBs}')::numeric<>1024 OR (c#>>'{payments,0,changeBs}')::numeric<>476 OR (c#>>'{rounding,adjustmentBs}')::numeric<>0.87 THEN RAISE EXCEPTION 'Vuelto entero incorrecto: %',c;END IF;
+ c:=keiko_private.cobro_keiko('[{"method":"Efectivo USD","amountEntered":20.07}]',NULL,12);
+ IF (c#>>'{payments,0,changeUsd}')::numeric<>8.07 THEN RAISE EXCEPTION 'USD modificado';END IF;
+END $$;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005701','rounding-qa@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005701','rounding-qa@example.invalid','QA redondeo','manager','central','["ventas","caja","nomina","vales","gastos","divisas","empleados"]',true);
+UPDATE public.keiko_app_state SET payload=payload||'{"settings":{"businessName":"QA","activeBranchId":"central","bsPerUsd":1012.07,"bcvRateMeta":{"moneda":"EUR","consultadoEn":"2026-12-07","fuente":"QA"}},"branches":[{"id":"central","name":"A","active":true},{"id":"other","name":"B","active":true}],"products":[{"id":"p","name":"Roll","price":1.01,"available":true,"recipe":[]}],"orders":[{"id":"o","branchId":"central","status":"pending","origin":"local","items":[{"productId":"p","price":1.01,"qty":1}]},{"id":"historical","branchId":"central","paidAt":"2026-12-01T00:00:00Z","payments":[{"method":"Efectivo Bs","cashImpactBs":17.03}]}],"ingredients":[],"stockMovements":[],"sessions":[{"id":"s","branchId":"central","openingBs":10000,"openingUsd":100,"openedAt":"2026-12-07T00:00:00Z","movements":[]}],"employees":[{"id":"e","active":true,"payMode":"salary","salaryCents":70007,"payScheduledDays":7,"branchId":"central"}],"expenses":[{"id":"old","currency":"VES","total":101207,"paid":0,"balance":101207,"payments":[]}],"suppliers":[],"employeeAdvances":[],"employeePurchases":[],"payroll":[],"fxTrades":[]}'::jsonb WHERE id='primary';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005701',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005701","session_id":"00000000-0000-4000-8000-000000005711","role":"authenticated"}',true);
+SELECT public.keiko_select_jornada('worker','central');
+DO $$ DECLARE r bigint;BEGIN
+ PERFORM public.keiko_operate('pay_order','{"orderId":"o","branchId":"central","payments":[{"method":"Efectivo Bs","amountEntered":1500}]}',gen_random_uuid());
+ PERFORM public.keiko_operate('cash_move','{"sessionId":"s","branchId":"central","currency":"Bs","amount":10.05,"type":"out","reason":"Ajuste QA"}',gen_random_uuid());
+ PERFORM public.keiko_fx_trade(gen_random_uuid(),'buy','central','s',1,1012.07,'QA');
+ r:=(public.keiko_operator_snapshot()->>'revision')::bigint;
+ PERFORM public.keiko_finance_write('expense_create','{"type":"purchase","description":"Compra QA","currency":"VES","total":101207,"paid":0}',r);
+ PERFORM public.keiko_finance_write('expense_pay','{"expenseId":"old","amount":101207,"method":"Efectivo Bs","cashBranchId":"central"}',r+1);
+ PERFORM public.keiko_finance_write('advance_create','{"employeeId":"e","amount":10005,"method":"Pago móvil","reason":"Vale QA"}',r+2);
+ PERFORM public.keiko_finance_write('payroll_pay','{"employeeId":"e","period":"2026-S49","absentDays":0,"advanceCents":0,"method":"Pago móvil","reason":"","expectedNet":70100}',r+3);
+END $$;
+RESET ROLE;
+DO $$ DECLARE st jsonb; BEGIN SELECT payload INTO st FROM public.keiko_app_state WHERE id='primary';
+ IF (st#>>'{orders,0,payments,0,cashImpactBs}')::numeric<>1024 OR (st#>>'{orders,0,payments,0,changeBs}')::numeric<>476 OR (st#>>'{orders,1,payments,0,cashImpactBs}')::numeric<>17.03 OR (st#>>'{expenses,0,balance}')::numeric<>0 OR (st#>>'{expenses,0,payments,0,amount}')::numeric<>101300 OR (st#>>'{expenses,0,payments,0,roundingAdjustmentCents}')::numeric<>93 OR (st#>>'{expenses,1,total}')::numeric<>101300 OR (st#>>'{employeeAdvances,0,amount}')::numeric<>10100 OR (st#>>'{payroll,0,netBs}')::numeric<>701 OR (st#>>'{payroll,0,roundingAdjustmentBs}')::numeric<>0.93 OR (st#>>'{fxTrades,0,bs}')::numeric<>1013 OR (st#>>'{sessions,0,movements,0,amount}')::numeric<>11 THEN RAISE EXCEPTION 'Estado contable de redondeo incorrecto';END IF;
+END $$;
+ROLLBACK;
+SELECT 'Redondeo, pagos mixtos, vuelto, divisas, deuda histórica, nómina y vales aprobados' resultado;

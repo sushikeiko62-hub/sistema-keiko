@@ -1,3 +1,5 @@
+import {calcularCobroKeiko} from '../lib/cobroKeiko';
+import {redondearBs} from '../lib/redondeoBs';
 /**
  * Punto de venta: carrito, confirmación de pago mixto, vuelto y entrega.
  * Aquí la cajera crea pedidos, los cobra y confirma la entrega final.
@@ -13,70 +15,7 @@ import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } fr
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
-function buildStoredPayments(rows, rate, totalUsd, hasVerifiedRate) {
-  if (!hasVerifiedRate && rows.some(row => isBsMethod(row.method))) {
-    return { error: 'Esperando tasa BCV automática. No se puede calcular un pago en bolívares sin cotización verificada.' };
-  }
-  const cleanRows = rows
-    .filter(row => Number(row.amountEntered) > 0)
-    .map(row => ({
-      ...row,
-      amountEntered: Number(row.amountEntered),
-      equivalentUsd: toUsd(row.amountEntered, row.method, rate)
-    }));
-
-  if (cleanRows.some(row => row.method === 'Pago móvil' && !/^[0-9]{4}$/.test(String(row.reference || '').trim()))) {
-    return { error: 'Pago móvil: introduce los cuatro últimos dígitos de la referencia.' };
-  }
-
-  const totalReceivedUsd = cleanRows.reduce((sum, row) => sum + row.equivalentUsd, 0);
-  if (totalReceivedUsd + 1e-8 < totalUsd) {
-    return { error: 'El monto recibido no cubre el total del pedido.' };
-  }
-
-  let changeUsdRemaining = totalReceivedUsd - totalUsd;
-  if (changeUsdRemaining > 0.01 && !cleanRows.some(row => cashMethods.includes(row.method))) {
-    return { error: 'Si el pago supera el total, debe incluir un efectivo para calcular el vuelto.' };
-  }
-
-  const payments = cleanRows.map(row => {
-    let amountUsd = row.equivalentUsd;
-    let changeUsd = 0;
-    let changeBs = 0;
-
-    if (changeUsdRemaining > 0 && cashMethods.includes(row.method)) {
-      const discount = Math.min(amountUsd, changeUsdRemaining);
-      amountUsd -= discount;
-      changeUsdRemaining -= discount;
-      if (row.method === 'Efectivo Bs') changeBs = toBs(discount, rate);
-      else changeUsd = discount;
-    }
-
-    return {
-      id: row.id,
-      method: row.method,
-      amountEntered: row.amountEntered,
-      reference: String(row.reference || '').trim(),
-      amountUsd: Number(amountUsd.toFixed(2)),
-      currency: isBsMethod(row.method) ? 'Bs' : 'USD',
-      changeUsd: Number(changeUsd.toFixed(2)),
-      changeBs: Number(changeBs.toFixed(2)),
-      cashImpactBs: row.method === 'Efectivo Bs' ? Number((row.amountEntered - changeBs).toFixed(2)) : 0,
-      cashImpactUsd: row.method === 'Efectivo USD' ? Number((row.amountEntered - changeUsd).toFixed(2)) : 0
-    };
-  });
-
-  if (changeUsdRemaining > 0.01) {
-    return { error: 'El vuelto supera el efectivo disponible para devolver.' };
-  }
-
-  const appliedUsd = payments.reduce((sum, payment) => sum + payment.amountUsd, 0);
-  if (Math.abs(appliedUsd - totalUsd) > 0.02) {
-    return { error: 'El monto aplicado no coincide con el total del pedido.' };
-  }
-
-  return { payments, totalReceivedUsd };
-}
+function buildStoredPayments(rows,rate,totalUsd,hasVerifiedRate){try{return calcularCobroKeiko(rows,rate,totalUsd,hasVerifiedRate);}catch(e){return {error:e.message};}}
 
 export default function Sales() {
   const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
@@ -142,7 +81,7 @@ export default function Sales() {
     setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
-  const receivedPreview=payments.reduce((sum,p)=>sum+(Number(p.amountEntered)>0?toUsd(p.amountEntered,p.method,rate):0),0);
+  const receivedPreview=payments.reduce((sum,p)=>sum+(Number(p.amountEntered)>0?toUsd(isBsMethod(p.method)?redondearBs(p.amountEntered):p.amountEntered,p.method,rate):0),0);
   const canCalculate=hasVerifiedRate||!payments.some(p=>Number(p.amountEntered)>0&&isBsMethod(p.method));
   const changePreview=canCalculate&&Number.isFinite(receivedPreview)?calcularVuelto(totalCurrent,receivedPreview,hasVerifiedRate?rate:null,'Efectivo USD'):null;
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
@@ -331,7 +270,7 @@ export default function Sales() {
                     </div>
 
                     {payments.map(row => {
-                      const equivalent = isBsMethod(row.method) && !hasVerifiedRate ? null : toUsd(row.amountEntered, row.method, rate);
+                      const equivalent = isBsMethod(row.method) && !hasVerifiedRate ? null : toUsd(isBsMethod(row.method)?redondearBs(row.amountEntered):row.amountEntered, row.method, rate);
                       return (
                         <div key={row.id} className="payment-line-card">
                           <label>
@@ -342,7 +281,7 @@ export default function Sales() {
                           </label>
                           <label>
                             Monto recibido {isBsMethod(row.method) ? '(Bs)' : '(USD)'}
-                            <input aria-label={'Monto recibido '+(isBsMethod(row.method)?'(Bs)':'(USD)')} type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />
+                            <input aria-label={'Monto recibido '+(isBsMethod(row.method)?'(Bs)':'(USD)')} type="number" min="0" step="0.01" value={row.amountEntered} onChange={e => updatePaymentLine(row.id, { amountEntered: e.target.value })} />{isBsMethod(row.method)&&Number(row.amountEntered)>0&&<small>Importe a recibir: {moneyBs(redondearBs(row.amountEntered))}</small>}
                           </label>
                           {row.method === 'Pago móvil' && (
                             <label>
@@ -377,7 +316,7 @@ export default function Sales() {
                         <span>Restante por pagar</span>
                         <b>{changePreview?money(Math.max(0,-changePreview.diferenciaUsd)):'Sin tasa disponible'}</b>
                       </div>
-                      <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; el vuelto real se descuenta una sola vez.</small></div>
+                      <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(paymentPreview.payments?.some(p=>p.method==='Efectivo Bs')?paymentPreview.changeBs:changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; el vuelto real se descuenta una sola vez.</small></div>
                       {paymentPreview.payments?.some(p => p.changeUsd > 0 || p.changeBs > 0) && (
                         <div className="notice compact">
                           Entrega registrada por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}

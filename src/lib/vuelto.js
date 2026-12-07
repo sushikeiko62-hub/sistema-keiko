@@ -1,3 +1,4 @@
+import {redondearBs,tasaOperativaBs} from './redondeoBs.js';
 /** Calculadora de cambio: los importes recibidos son USD equivalentes.
  * La tasa comercial configurada utiliza la referencia EUR/BCV del sistema.
  * Cualquier pago móvil de devolución se realiza fuera del POS y se registra manualmente.
@@ -5,7 +6,7 @@
 export const METODOS_VUELTO = ['Efectivo Bs', 'Efectivo USD', 'Pago móvil'];
 const cents = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 export function calcularVuelto(totalUsd, recibidoUsd, tasa, metodo = 'Efectivo Bs') {
-  const total = Number(totalUsd), recibido = Number(recibidoUsd), rate = Number(tasa);
+  const total = Number(totalUsd), recibido = Number(recibidoUsd), rate = tasaOperativaBs(tasa);
   if (!Number.isFinite(total) || total < 0 || !Number.isFinite(recibido) || recibido < 0) {
     throw Error('Montos del cobro inválidos');
   }
@@ -16,12 +17,12 @@ export function calcularVuelto(totalUsd, recibidoUsd, tasa, metodo = 'Efectivo B
   return {
     diferenciaUsd: diferencia,
     montoUsd,
-    montoBs: tasaValida ? cents(montoUsd * rate) : null,
+    montoBs: tasaValida ? redondearBs(montoUsd * rate) : null,
     metodo,
     requiereTasa: montoUsd > 0 && metodo !== 'Efectivo USD',
     requiereReferencia: montoUsd > 0 && metodo === 'Pago móvil',
     monedaEntrega: metodo === 'Efectivo USD' ? 'USD' : 'Bs',
-    montoEntrega: metodo === 'Efectivo USD' ? montoUsd : tasaValida ? cents(montoUsd * rate) : null
+    montoEntrega: metodo === 'Efectivo USD' ? montoUsd : tasaValida ? redondearBs(montoUsd * rate) : null
   };
 }
 /** Para órdenes nuevas, el vuelto se guarda aparte de los impactos brutos de cobro.
