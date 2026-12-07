@@ -29,9 +29,9 @@ try{
  await page.getByLabel('Días laborables de la semana').fill('7');
  await page.getByRole('button',{name:'Guardar remuneración'}).click();await page.getByText('Remuneración guardada.',{exact:true}).waitFor();
  await page.getByLabel('Monto Bs',{exact:true}).fill('100');await page.getByLabel('Motivo',{exact:true}).fill('Vale QA');await page.getByRole('button',{name:'Registrar adelanto'}).click();await page.getByText('Adelanto registrado.',{exact:true}).waitFor();
- await page.getByLabel('Semana (AAAA-SNN)').fill('2026-S49');
+ await page.getByLabel('Semana de nómina (AAAA-SNN)').fill('2026-S49');
  await page.getByLabel('Faltas no remuneradas').fill('1');await page.getByLabel('Motivo',{exact:true}).last().fill('Falta QA');
- await page.getByLabel('Adelanto a descontar ahora (Bs)').fill('50');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Confirmar pago',exact:true}).click();await page.getByText('Nómina liquidada.',{exact:true}).waitFor();
+ await page.getByLabel('Adelanto a descontar ahora (Bs)').fill('50');page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Pagar nómina',exact:true}).click();await page.getByText('Nómina liquidada.',{exact:true}).waitFor();await page.getByRole('heading',{name:'Nómina pagada',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Pagar nómina',exact:true}).count(),0);
  data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));assert.equal(data.payroll[0].netBs,550);assert.equal(data.employeeAdvances[0].balance,5000);
  await page.setViewportSize({width:390,height:844});await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y compras',exact:true}).waitFor();
  for(const [route,title] of [['cuentas-por-pagar','Cuentas por pagar'],['nomina','Nómina semanal'],['vales','Vales y adelantos'],['respaldos','Respaldos y seguridad']]){
