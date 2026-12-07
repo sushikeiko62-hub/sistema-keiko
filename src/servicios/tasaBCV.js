@@ -1,3 +1,4 @@
+import {tasaOperativaBs,REGLA_BS} from '../lib/redondeoBs.js';
 /**
  * SERVICIO DE TASA BCV — src/servicios/tasaBCV.js
  *
@@ -73,9 +74,10 @@ export async function obtenerTasaBCV() {
       }
 
       return {
-        bsPerUsd: datos.tasa, // Campo legacy: referencia Bs por EUR aplicada a precios en USD; requiere migración explícita.
+        bsPerUsd: tasaOperativaBs(datos.tasa), // Campo legacy: referencia Bs por EUR aplicada a precios en USD; requiere migración explícita.
         meta: {
           fuente: proveedor.nombre,
+          tasaOriginal:datos.tasa,reglaRedondeo:REGLA_BS,
           moneda: 'EUR',
           url: proveedor.url,
           fechaVigencia: datos.fechaVigencia,
