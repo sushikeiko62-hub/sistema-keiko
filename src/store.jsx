@@ -1,3 +1,4 @@
+import {redondearBs,tasaOperativaBs} from './lib/redondeoBs';
 /**
  * LÓGICA Y DATOS LOCALES (store.jsx)
  * Mantiene una copia de la información en localStorage.
@@ -42,7 +43,7 @@ export const isBsMethod = (method) => ['Punto de venta', 'Pago móvil', 'Transfe
 export const toUsd = (amount, method, rate) => isBsMethod(method) ? Number(amount || 0) / Number(rate || 1) : Number(amount || 0);
 
 // CONVERSIÓN A BS: sirve para mostrar referencias y calcular vuelto.
-export const toBs = (usd, rate) => Number(usd || 0) * Number(rate || 1);
+export const toBs = (usd, rate) => redondearBs(Number(usd || 0) * (tasaOperativaBs(rate)||1));
 // En la demo, cada sede mantiene sus cantidades independientes.
 export const stockOf = (db, ingredientId) => Number(db.ingredients.find(i=>i.id===ingredientId)?.stock||0);
 export function changeStock(db, ingredientId, branchId, delta){
@@ -378,6 +379,7 @@ export function AppProvider({ children }) {
       if(!j)throw Error('Confirma tu jornada antes de guardar.');
       const modified=fn(structuredClone(conSede(previous,j)));
       const next={...modified,settings:{...modified.settings,activeBranchId:previous.settings.activeBranchId}};
+      if(next.settings.bsPerUsd===tasaOperativaBs(previous.settings.bsPerUsd)&&JSON.stringify(next.settings.bcvRateMeta)===JSON.stringify(previous.settings.bcvRateMeta))next.settings.bsPerUsd=previous.settings.bsPerUsd;
       const revision = await commitCloudState(cloudRevisionRef.current, next);
       cloudRevisionRef.current = revision;
       cloudDbRef.current = withCloudProfiles(next, cloudProfilesRef.current);
@@ -557,7 +559,7 @@ export function AppProvider({ children }) {
     if (!payments.length && !(order.discountPercent===100 && order.discountAuthorizedBy && orderTotal(order)===0)) return 'Debes agregar al menos una forma de pago.';
 
     const paymentTotalUsd = payments.reduce((s, p) => s + Number(p.amountUsd || 0), 0);
-    if (payments.some(p => !Number.isFinite(Number(p.amountUsd)) || Number(p.amountUsd) <= 0)) {
+    if (payments.some(p => !Number.isFinite(Number(p.amountUsd)) || Number(p.amountUsd) < 0)) {
       return 'Todos los pagos deben ser válidos.';
     }
     if (Math.abs(paymentTotalUsd - orderTotal(order)) > 0.01) {
@@ -584,7 +586,7 @@ export function AppProvider({ children }) {
 
     if (cloudConfigured) {
       try {
-        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
+        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.originalAmountBs??p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
         return null;
       } catch (error) { return error.message; }
     }
