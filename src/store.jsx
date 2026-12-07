@@ -10,7 +10,7 @@ import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, selectCloudJornada, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
-import {SESSION_KEY, validarJornada, jornadaVigente, conSede} from './lib/jornada';
+import {SESSION_KEY, validarJornada, jornadaVigente, conSede, permiteOperacionJornada} from './lib/jornada';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
 export const KEY = 'sushi-keiko-prototype-v3';
@@ -412,7 +412,7 @@ export function AppProvider({ children }) {
     const task = cloudWriteQueue.current.then(async () => {
       if (!cloudReadyRef.current) throw Error('Inicia sesión antes de operar.');
       const j=jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current);
-      if(!j?.branchId||data.branchId!==j.branchId)throw Error('Selecciona la sede de trabajo autorizada antes de operar.');
+      if(!permiteOperacionJornada(user,j,action,data.branchId))throw Error('Selecciona la sede de trabajo autorizada antes de operar.');
       const result = await executeOperation(action, data);
       await fetchCloud();
       setCloudState(s => ({ ...s, error: '' }));
