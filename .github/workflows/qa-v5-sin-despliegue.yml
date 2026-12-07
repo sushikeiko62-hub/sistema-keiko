@@ -7,6 +7,7 @@ on:
       - feature/jornada-multisede-integrada-qa
       - feature/admin-global-v56-qa
       - v58-personal-asistencia-nomina
+      - v59-inasistencias-bajas
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,6 +62,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f qa/sql/security_fixture_v5.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/receipts_v5_staging.sql
           psql -v ON_ERROR_STOP=1 -f qa/sql/test_security_v5.sql
+          psql -v ON_ERROR_STOP=1 -f qa/sql/test_personal_v59.sql
       - name: Restaurar respaldo cifrado en PostgreSQL efímero
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
