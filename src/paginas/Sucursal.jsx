@@ -7,7 +7,7 @@ import { Activity, ClipboardList, Package } from 'lucide-react';
 import { uid, useApp, stockOf, changeStock } from '../store';
 import { Heading, Stat, Empty } from '../componentes/Comunes';
 export default function Branch() {
-    const { db, user, update, cloudConfigured, operate } = useApp();
+    const { db, user, jornada, update, cloudConfigured, operate } = useApp();
     const [notice,setNotice] = useState('');
     const [ingredientId, setIngredientId] = useState(db.ingredients[0]?.id || '');
     const [qty, setQty] = useState('');
@@ -16,7 +16,7 @@ export default function Branch() {
     const [unit, setUnit] = useState('g');
     const [dailyClosings,setDailyClosings]=useState(false);
     const [kind,setKind]=useState('entrada');
-    const activeBranch=db.settings.activeBranchId;
+    const activeBranch=jornada?.mode==='admin'?null:db.settings.activeBranchId;
     const movements=db.stockMovements||[];
     // Inventario único: el movimiento conserva branchId para auditoría, pero el saldo es central.
     return <>
@@ -47,7 +47,7 @@ export default function Branch() {
           </div>)}
         </section>
         <section className="panel">
-          <h2>Registrar movimiento</h2>{!activeBranch&&<p className="help">Para guardar un movimiento, selecciona la sede de registro en la barra superior. No cambia el inventario compartido.</p>}
+          <h2>Registrar movimiento</h2><p className="help">El movimiento se aplica al inventario común; no necesitas seleccionar una sucursal.</p>
           <label>
             Ingrediente
             <select value={ingredientId} onChange={e => setIngredientId(e.target.value)}>
@@ -65,7 +65,7 @@ export default function Branch() {
             Motivo
             <input value={reason} onChange={e => setReason(e.target.value)}/>
           </label>
-          <button className="btn primary full" disabled={!activeBranch || !qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0 || !reason.trim()} onClick={async () => {
+          <button className="btn primary full" disabled={!qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0 || !reason.trim()} onClick={async () => {
               const delta = Number(qty)*(kind==='entrada'?1:-1);
               const ingredient = db.ingredients.find(i => i.id === ingredientId);
               if (!ingredient || stockOf(db,ingredientId,activeBranch) + delta < 0) {
@@ -92,7 +92,7 @@ export default function Branch() {
                     <option>l</option>
                   </select>
                 </div>
-                <button className="btn muted" disabled={!activeBranch||!newName.trim()} onClick={async () => {
+                <button className="btn muted" disabled={!newName.trim()} onClick={async () => {
                     if (cloudConfigured) { try {await operate('new_ingredient',{name:newName.trim(),unit,branchId:activeBranch});setNewName('');setNotice('Ingrediente creado en la nube.');} catch(e){setNotice(e.message);}return;}
                     update(s => {
                     s.ingredients.push({ id: uid(), name: newName.trim(), unit, stock: 0, min: 0 });
@@ -125,7 +125,7 @@ export default function Branch() {
           <div className="row"><button className="btn primary" onClick={()=>setDailyClosings(v=>!v)}>{dailyClosings?'Ocultar cierre':'Preparar cierre de inventario'}</button></div>
           {dailyClosings&&<><p className="help">Saldos calculados; revisa físicamente antes de cerrar. La merma se registra como movimiento separado.</p>
           {db.ingredients.map(i=><div className="list-line" key={i.id}><span>{i.name}</span><strong>{stockOf(db,i.id,activeBranch).toFixed(2)} {i.unit}</strong></div>)}
-          <button className="btn muted" disabled={!activeBranch} onClick={async ()=>{if(cloudConfigured){try{await operate('stock_close',{branchId:activeBranch});setDailyClosings(false);setNotice('Cierre guardado en la nube.');}catch(e){setNotice(e.message);}return;}update(s=>{s.inventoryClosings ||= [];s.inventoryClosings.unshift({id:uid(),at:new Date().toISOString(),branchId:activeBranch,by:user.id,stocks:s.ingredients.map(i=>({id:i.id,qty:stockOf(s,i.id,activeBranch)}))});return s;});setDailyClosings(false);}}>Guardar cierre calculado</button></>}
+          <button className="btn muted" onClick={async ()=>{if(cloudConfigured){try{await operate('stock_close',{branchId:activeBranch});setDailyClosings(false);setNotice('Cierre guardado en la nube.');}catch(e){setNotice(e.message);}return;}update(s=>{s.inventoryClosings ||= [];s.inventoryClosings.unshift({id:uid(),at:new Date().toISOString(),branchId:activeBranch,by:user.id,stocks:s.ingredients.map(i=>({id:i.id,qty:stockOf(s,i.id,activeBranch)}))});return s;});setDailyClosings(false);}}>Guardar cierre calculado</button></>}
           </section>
           {notice && <p className="feedback" role="status">{notice}</p>}
         </>;
