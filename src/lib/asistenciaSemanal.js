@@ -15,9 +15,9 @@ export function semanaDe(day){
  return {period:year+'-S'+String(number).padStart(2,'0'),start:monday,end:sumarDias(monday,6),days:Array.from({length:7},(_,i)=>sumarDias(monday,i))};
 }
 export function resumenAsistencia(records,id,days,today=fechaCaracas()){
- const marked=new Set((records||[]).filter(a=>a.employeeId===id&&a.type==='entrada'&&a.at).map(a=>fechaCaracas(a.at)));
- const statuses=days.map(day=>({day,status:marked.has(day)?'present':day<today?'unmarked':day===today?'today':'future'}));
- return {statuses,present:statuses.filter(x=>x.status==='present').length,unmarked:statuses.filter(x=>x.status==='unmarked').length};
+ const marked=new Map(); for(const a of records||[]){if(a.employeeId!==id||!['entrada','inasistencia'].includes(a.type))continue;const day=a.day||fechaCaracas(a.at);if(day&&!marked.has(day))marked.set(day,a.type==='entrada'?'present':'absent');}
+ const statuses=days.map(day=>({day,status:marked.has(day)?marked.get(day):day<today?'unmarked':day===today?'today':'future'}));
+ return {statuses,present:statuses.filter(x=>x.status==='present').length,absent:statuses.filter(x=>x.status==='absent').length,unmarked:statuses.filter(x=>x.status==='unmarked').length};
 }
 export function diasMes(month){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return [];

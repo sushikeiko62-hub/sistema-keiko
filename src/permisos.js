@@ -3,7 +3,7 @@ export const PANTALLAS = [
  ['principal','Panel principal'], ['ventas','Ventas'], ['caja','Caja'],
  ['menu','Menú de productos'], ['mesas','Mesas y QR'], ['cocina','Cocina'],
  ['delivery','Delivery'], ['sucursal','Inventario'], ['recetas','Recetas'],
- ['empleados','Personal y nómina'], ['consumos','Menú empleados'],
+ ['empleados','Personal y asistencia'], ['consumos','Menú empleados'],
  ['reportes','Reportes'], ['divisas','Compra y venta de dólares'], ['sucursales','Sucursales'], ['usuarios','Usuarios'],
  ['gastos','Gastos y compras'], ['nomina','Nómina semanal de empleados'], ['vales','Vales y adelantos'], ['configuraciones','Configuraciones'], ['tecnico','Panel técnico privado']
 ];
