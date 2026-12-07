@@ -1,3 +1,4 @@
+import {redondearCentimosBs} from './redondeoBs.js';
 import {registrarGasto,abonarGasto,METODOS_V5} from './reglasV5.js';
 function check(ok,msg){if(!ok)throw Error(msg);}
 const cashCurrency=method=>method==='Efectivo Bs'?'Bs':method==='Efectivo USD'?'USD':null;
@@ -25,7 +26,9 @@ export function agregarProveedor(state,input,actor){
 export function crearGasto(state,input,actor,{id,at,paymentId}){
  authorize(actor);const next=structuredClone(state);next.expenses??=[];if(input.branchId!=null)branchCheck(next,input.branchId);unique(next.expenses,id);
  if(input.supplierId)check((next.suppliers||[]).some(s=>s.id===input.supplierId&&s.active),'Proveedor inválido');
- const record=registrarGasto({...input,scope:'shared',id,at},actor);
+ const adjusted=input.currency==='VES'?{...input,total:redondearCentimosBs(input.total),paid:redondearCentimosBs(input.paid)}:input;
+ const record=registrarGasto({...adjusted,scope:'shared',id,at},actor);
+ record.originalTotalCents=input.total;record.originalPaidCents=input.paid;record.roundingAdjustmentCents=record.total-input.total;
  const paymentBranch=input.cashBranchId??input.branchId??null;
  record.payments=[];
  if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId,paymentBranch);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id,cashBranchId:cashCurrency(record.method)?paymentBranch:null});}
@@ -42,7 +45,10 @@ export function crearGasto(state,input,actor,{id,at,paymentId}){
 export function pagarGasto(state,{expenseId,amount,method,id,at,cashBranchId},actor){
  authorize(actor);const next=structuredClone(state);const ix=(next.expenses||[]).findIndex(e=>e.id===expenseId);check(ix>=0,'Gasto inexistente');
  const expense=next.expenses[ix];const paymentBranch=cashBranchId??expense.branchId??null;unique((next.expenses||[]).flatMap(e=>e.payments||[]),id);
- const {expense:updated}=abonarGasto(expense,amount,method,actor);cashOut(next,expense,actor,amount,method,at,id,paymentBranch);
- updated.payments=[...(expense.payments||[]),{id,amount,method,at,by:actor.id,cashBranchId:cashCurrency(method)?paymentBranch:null}];next.expenses[ix]=updated;return next;
+ check(amount>0&&amount<=expense.balance,'Abono inválido');const originalAmountCents=amount;
+ const actual=expense.currency==='VES'?redondearCentimosBs(amount):amount;
+ const applied=amount===expense.balance?amount:Math.min(actual,expense.balance);
+ const {expense:updated}=abonarGasto(expense,applied,method,actor);cashOut(next,expense,actor,actual,method,at,id,paymentBranch);
+ updated.payments=[...(expense.payments||[]),{id,amount:actual,appliedCents:applied,originalAmountCents,roundingAdjustmentCents:actual-applied,method,at,by:actor.id,cashBranchId:cashCurrency(method)?paymentBranch:null}];next.expenses[ix]=updated;return next;
 }
 export const metodosGastos=METODOS_V5;
