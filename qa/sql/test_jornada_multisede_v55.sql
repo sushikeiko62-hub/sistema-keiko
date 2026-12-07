@@ -1,0 +1,51 @@
+BEGIN;
+INSERT INTO auth.users(id,email,raw_app_meta_data,raw_user_meta_data) VALUES('00000000-0000-4000-8000-000000005501','jornada-qa@example.invalid','{}','{}');
+INSERT INTO public.profiles(id,username,full_name,role,branch_id,permissions,active) VALUES('00000000-0000-4000-8000-000000005501','jornada-qa@example.invalid','Cajera multisede QA','cashier','central','["ventas","caja","mesas","sucursal"]',true);
+UPDATE public.keiko_app_state SET payload=payload||'{"settings":{"activeBranchId":"central","businessName":"QA","bsPerUsd":300},"branches":[{"id":"central","name":"Principal QA","active":true},{"id":"other","name":"Higuerote QA","active":true},{"id":"closed","name":"Cerrada","active":false}],"orders":[{"id":"a","branchId":"central","status":"pending"},{"id":"b","branchId":"other","status":"pending"}],"sessions":[],"tables":[],"ingredients":[{"id":"i","stock":8}],"stockMovements":[],"products":[{"id":"p","name":"Roll","price":10,"available":true,"recipe":[]}]}'::jsonb WHERE id='primary';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000005501',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005501","session_id":"00000000-0000-4000-8000-000000005511","role":"authenticated"}',true);
+DO $$ DECLARE v jsonb; r bigint; BEGIN
+ v:=public.keiko_operator_snapshot();
+ IF jsonb_array_length(v#>'{payload,branches}')<>2 OR jsonb_array_length(v#>'{payload,orders}')<>0 OR v#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Exposición antes de confirmar sede'; END IF;
+ BEGIN PERFORM public.keiko_operate('open_shift','{"branchId":"central","openingBs":0,"openingUsd":0}',gen_random_uuid());RAISE EXCEPTION 'Operación sin jornada aceptada';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.keiko_select_jornada('worker','closed');RAISE EXCEPTION 'Sede inactiva aceptada';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.keiko_select_jornada('admin',NULL);RAISE EXCEPTION 'Rol administrativo no autorizado';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.keiko_select_jornada('worker','central');
+ v:=public.keiko_operator_snapshot();
+ IF v#>>'{payload,workSession,branchId}' IS DISTINCT FROM 'central' OR jsonb_array_length(v#>'{payload,orders}')<>1 OR v#>>'{payload,orders,0,id}' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'Jornada central incorrecta: %',v#>'{payload,workSession}'; END IF;
+ BEGIN PERFORM public.keiko_operate('open_shift','{"branchId":"other","openingBs":0,"openingUsd":0}',gen_random_uuid());RAISE EXCEPTION 'Operación en sede distinta aceptada';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.keiko_select_jornada('worker','other');
+ v:=public.keiko_operator_snapshot();
+ IF v#>>'{payload,workSession,branchId}' IS DISTINCT FROM 'other' OR v#>>'{payload,orders,0,id}' IS DISTINCT FROM 'b' OR (v#>>'{payload,ingredients,0,stock}')::numeric<>8 THEN RAISE EXCEPTION 'Cambio de sede incorrecto'; END IF;
+ r:=(v->>'revision')::bigint;
+ BEGIN PERFORM public.keiko_catalog_write('table_create','{"branchId":"central"}',r);RAISE EXCEPTION 'Mesa de sede ajena aceptada';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM public.keiko_catalog_write('table_create','{"branchId":"other"}',r);
+ PERFORM public.keiko_operate('open_shift','{"branchId":"other","openingBs":0,"openingUsd":0}',gen_random_uuid());
+ BEGIN PERFORM public.keiko_select_jornada('worker','central');RAISE EXCEPTION 'Cambio con caja abierta aceptado';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Cierra tu caja anterior antes de cambiar de sede' THEN RAISE;END IF;END;
+ v:=public.keiko_operator_snapshot();
+ PERFORM public.keiko_operate('close_shift',jsonb_build_object('branchId','other','sessionId',v#>>'{payload,sessions,0,id}','countedBs',0,'countedUsd',0),gen_random_uuid());
+ PERFORM public.keiko_select_jornada('worker','central');
+END $$;
+-- New login must choose again, even with a fixed legacy profile value.
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005501","session_id":"00000000-0000-4000-8000-000000005512","role":"authenticated"}',true);
+DO $$ BEGIN IF public.keiko_operator_snapshot()#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Nueva sesión heredó jornada anterior';END IF;PERFORM public.keiko_select_jornada('worker','other');END $$;
+-- Old session no longer inherits the new selection.
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005501","session_id":"00000000-0000-4000-8000-000000005511","role":"authenticated"}',true);
+DO $$ BEGIN IF public.keiko_operator_snapshot()#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Sesión anterior recibió datos de nueva sesión';END IF;END $$;
+RESET ROLE;
+DO $$ DECLARE st jsonb; t uuid; qr jsonb; BEGIN
+ SELECT payload INTO st FROM public.keiko_app_state WHERE id='primary';
+ IF (SELECT branch_id FROM public.profiles WHERE id='00000000-0000-4000-8000-000000005501') IS DISTINCT FROM 'central' THEN RAISE EXCEPTION 'Perfil legado alterado'; END IF;
+ IF (st#>>'{settings,activeBranchId}') IS DISTINCT FROM 'central' THEN RAISE EXCEPTION 'Estado global modificado'; END IF;
+ t:=(st#>>'{tables,0,qrToken}')::uuid;
+ qr:=public.keiko_public_submit_order(t,'[{"productId":"p","qty":1}]',gen_random_uuid());
+ IF qr->>'branchId' IS DISTINCT FROM 'other' THEN RAISE EXCEPTION 'QR enviado a otra sede'; END IF;
+ IF has_table_privilege('authenticated','keiko_private.work_jornadas','SELECT') OR has_function_privilege('anon','public.keiko_select_jornada(text,text)','EXECUTE') THEN RAISE EXCEPTION 'Acceso público indebido';END IF;
+END $$;
+UPDATE keiko_private.work_jornadas SET work_day=work_day-1 WHERE user_id='00000000-0000-4000-8000-000000005501';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000005501","session_id":"00000000-0000-4000-8000-000000005512","role":"authenticated"}',true);
+DO $$ BEGIN IF public.keiko_operator_snapshot()#>>'{payload,workSession,branchId}' IS NOT NULL THEN RAISE EXCEPTION 'Jornada caducada aceptada';END IF;END $$;
+ROLLBACK;
+SELECT 'Una cuenta, dos sedes, nueva sesión, caducidad diaria, QR y caja: aprobados' resultado;
