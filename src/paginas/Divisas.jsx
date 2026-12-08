@@ -11,7 +11,7 @@ export default function Divisas(){
  const allowed=!!user && (user.role==='owner' || user.permissions?.includes('divisas'));
  const [kind,setKind]=useState('buy'),[usd,setUsd]=useState(''),[rate,setRate]=useState(''),[person,setPerson]=useState('');
  const [inputMode,setInputMode]=useState('usd'),[bsInput,setBsInput]=useState('');
- const derivedUsd=inputMode==='bs'&&Number(rate)>0&&Number(bsInput)>0?Math.round(Number(bsInput)/Number(rate)*100)/100:usd;
+ const derivedUsd=inputMode==='bs'?(Number(rate)>0&&Number(bsInput)>0?Math.round(Number(bsInput)/Number(rate)*100)/100:NaN):usd;
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [latest,setLatest]=useState(null);
  const pendingRequest=useRef(null); // Mantener el ID si falla la red y se reintenta la misma operación.
