@@ -215,7 +215,7 @@ export default function Sales() {
               {db.tables.filter(t => t.active).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          {items.length ? <CartRows items={items} setItems={setItems} /> : <Empty text="Añade productos para crear una orden" />}
+          {items.length ? <CartRows items={items} setItems={setItems} notes /> : <Empty text="Añade productos para crear una orden" />}
           <div className="cart-total">
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
@@ -319,7 +319,7 @@ export default function Sales() {
                       <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(paymentPreview.payments?.some(p=>p.method==='Efectivo Bs')?paymentPreview.changeBs:changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; el vuelto real se descuenta una sola vez.</small></div>
                       {paymentPreview.payments?.some(p => p.changeUsd > 0 || p.changeBs > 0) && (
                         <div className="notice compact">
-                          Entrega registrada por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
+                          Vuelto a entregar por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
                         </div>
                       )}
                     </div>
@@ -336,7 +336,7 @@ export default function Sales() {
                   {edit && (
                     <div className="edit-box">
                       <p>Editar cantidades antes de pagar</p>
-                      <CartRows items={current.items} setItems={async v => {
+                      <CartRows items={current.items} notes remote setItems={async v => {
                         try { await editOrder(current.id, v); }
                         catch (e) { setMsg(String(e)); }
                       }} />
