@@ -9,6 +9,7 @@ on:
       - v58-personal-asistencia-nomina
       - v59-inasistencias-bajas
       - v510-comandas-qa
+      - qa-v510-cuatro-pendientes
   workflow_dispatch:
 permissions:
   contents: read
