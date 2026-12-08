@@ -435,6 +435,10 @@ export function AppProvider({ children }) {
     await fetchCloud();
     return true;
   };
+  const editWithManager = async (email,password,orderId,items,version) => {
+    await executeWithManager(email,password,'edit_order',{orderId,version,items:items.map(i=>({productId:i.productId,qty:i.qty,note:i.note||''})),branchId:db.settings.activeBranchId});
+    await fetchCloud();return true;
+  };
   const discountWithManager = async (email,password,orderId,percent,version) => {
     await executeWithManager(email,password,'set_discount_v5',{orderId,percent,version,branchId:db.settings.activeBranchId});
     await fetchCloud();return true;
@@ -521,9 +525,9 @@ export function AppProvider({ children }) {
   };
 
   // EDITAR PEDIDO: permite cambios solo mientras esté pendiente.
-  const editOrder = async (id, items) => {
+  const editOrder = async (id, items, version) => {
     if (!items.length) throw Error('El pedido debe contener productos');
-    if (cloudConfigured) return operate('edit_order', { orderId: id, items: items.map(i => ({ productId: i.productId, qty: i.qty, note: i.note||'' })), branchId: db.settings.activeBranchId });
+    if (cloudConfigured) return operate('edit_order', { orderId: id, version, items: items.map(i => ({ productId: i.productId, qty: i.qty, note: i.note||'' })), branchId: db.settings.activeBranchId });
     return update(s => {
       const o = s.orders.find(o => o.id === id);
       if (!o || o.status !== 'pending') throw Error('Pedido bloqueado');
@@ -644,7 +648,7 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, financeWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, financeWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, editWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
