@@ -99,10 +99,10 @@ export function configurarRemuneracion(employee,config,actor){
  requireThat(['salary','delivery'].includes(config.mode),'Modalidad inválida');
  if(config.mode==='delivery')return {...employee,payMode:'delivery',salaryCents:null,payPeriodDays:null,payCurrency:null};
  const salaryCents=cents(config.salaryCents);
- requireThat(config.currency==='VES'&&config.periodDays===7,'El salario de Keiko es semanal y en bolívares');
+ requireThat(['USD','VES'].includes(config.currency)&&config.periodDays===7,'Salario semanal: indica USD o VES');
  const scheduledDays=config.scheduledDays??7;
  requireThat(Number.isInteger(scheduledDays)&&scheduledDays>=1&&scheduledDays<=7,'Días programados de la semana inválidos');
- return {...employee,payMode:'salary',salaryCents,payPeriodDays:7,payScheduledDays:scheduledDays,payCurrency:'VES'};
+ return {...employee,payMode:'salary',salaryCents,payPeriodDays:7,payScheduledDays:scheduledDays,payCurrency:config.currency};
 }
 export function calcularNominaEmpleado(employee,{consumos=0,adelantos=0,diasFaltados=0}={}){
  requireThat(employee?.payMode==='salary','El repartidor se liquida por entregas, no por salario');
