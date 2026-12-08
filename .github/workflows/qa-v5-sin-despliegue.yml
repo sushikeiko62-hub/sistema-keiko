@@ -8,6 +8,7 @@ on:
       - feature/admin-global-v56-qa
       - v58-personal-asistencia-nomina
       - v59-inasistencias-bajas
+      - v510-comandas-qa
   workflow_dispatch:
 permissions:
   contents: read
