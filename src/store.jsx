@@ -72,9 +72,7 @@ export function describePayments(payments = [], rate = 1) {
       ? moneyBs(p.amountEntered)
       : money(p.amountEntered);
     const applied = money(p.amountUsd);
-    const change = Number(p.changeUsd || 0) > 0
-      ? ` · Vuelto ${isBsMethod(p.method) ? moneyBs(p.changeBs) : money(p.changeUsd)}`
-      : '';
+    const change = [Number(p.changeBs||0)>0?'Vuelto entregado en Bs: '+moneyBs(p.changeBs):'',Number(p.changeUsd||0)>0?'Vuelto entregado en USD: '+money(p.changeUsd):''].filter(Boolean).map(x=>' · '+x).join('');
     return `${p.method}: ${entered} (aplicado ${applied})${change}`;
   }).join(' · ');
 }
@@ -512,10 +510,11 @@ export function AppProvider({ children }) {
       phone,
       status: 'pending',
       createdAt: new Date().toISOString(),
+      createdBy:user?.id,
       version: 1,
       branchId: db.settings.activeBranchId || 'central'
     };
-    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty })), origin, tableId, customer, address, phone, branchId: db.settings.activeBranchId });
+    if (cloudConfigured) return operate('create_order', { items: items.map(i => ({ productId: i.productId, qty: i.qty, note: i.note||'' })), origin, tableId, customer, address, phone, branchId: db.settings.activeBranchId });
     const ok = await update(s => ({ ...s, orders: [order, ...s.orders] }));
     if (!ok) throw Error('El pedido no pudo guardarse en la nube.');
     return order;
@@ -524,7 +523,7 @@ export function AppProvider({ children }) {
   // EDITAR PEDIDO: permite cambios solo mientras esté pendiente.
   const editOrder = async (id, items) => {
     if (!items.length) throw Error('El pedido debe contener productos');
-    if (cloudConfigured) return operate('edit_order', { orderId: id, items: items.map(i => ({ productId: i.productId, qty: i.qty })), branchId: db.settings.activeBranchId });
+    if (cloudConfigured) return operate('edit_order', { orderId: id, items: items.map(i => ({ productId: i.productId, qty: i.qty, note: i.note||'' })), branchId: db.settings.activeBranchId });
     return update(s => {
       const o = s.orders.find(o => o.id === id);
       if (!o || o.status !== 'pending') throw Error('Pedido bloqueado');
@@ -633,14 +632,14 @@ export function AppProvider({ children }) {
     const inCash = canAccess(user,'ventas');
 
     if (o.status === 'approved' && status === 'preparing' && inKitchen) {
-      o.status = 'preparing';
+      o.status = 'preparing';o.preparingAt=new Date().toISOString();o.preparedBy=user.id;
     } else if (o.status === 'preparing' && status === 'ready' && inKitchen) {
       o.status = 'ready';
-      o.readyAt = new Date().toISOString();
+      o.readyAt = new Date().toISOString();o.readyBy=user.id;
     } else if (o.status === 'ready' && status === 'delivered' && inCash) {
       o.status = 'delivered';
       o.deliveredAt = new Date().toISOString();
-      o.deliveredBy = user.name;
+      o.deliveredBy = user.id;
     }
     return s;
   });
