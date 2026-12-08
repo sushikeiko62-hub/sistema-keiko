@@ -8,7 +8,7 @@ export const PANTALLAS = [
  ['gastos','Gastos y compras'], ['nomina','Nómina semanal de empleados'], ['vales','Vales y adelantos'], ['configuraciones','Configuraciones'], ['tecnico','Panel técnico privado']
 ];
 export const PERMISOS_ESPECIALES = [
- ['sales_discount','Autorizar descuentos de venta'],['sales_cancel','Autorizar anulaciones'],
+ ['sales_discount','Autorizar descuentos de venta'],['sales_cancel','Autorizar anulaciones'],['sales_edit','Autorizar cambios de comandas'],
  ['delivery_reassign','Reasignar pedidos'],['delivery_settle','Liquidar carreras']
 ];
 export const PANELES_DUENO=['respaldos'];
