@@ -18,7 +18,7 @@ const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 function buildStoredPayments(rows,rate,totalUsd,hasVerifiedRate){try{return calcularCobroKeiko(rows,rate,totalUsd,hasVerifiedRate);}catch(e){return {error:e.message};}}
 
 export default function Sales() {
-  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
   const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
@@ -29,6 +29,8 @@ export default function Sales() {
   const [msg, setMsg] = useState('');
   const [edit, setEdit] = useState(false),[editItems,setEditItems]=useState([]),[savingEdit,setSavingEdit]=useState(false);
   const [cancelPending,setCancelPending]=useState(null);
+  const [editPending,setEditPending]=useState(null);
+  const [editVersion,setEditVersion]=useState(0);
   const [discount,setDiscount]=useState('0');
   const [discountPending,setDiscountPending]=useState(null);
   const [category, setCategory] = useState('Todos');
@@ -67,7 +69,7 @@ export default function Sales() {
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
     setMsg('');
-    setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
+    setEdit(false);setEditPending(null);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
   const receivedPreview=payments.reduce((sum,p)=>sum+(Number(p.amountEntered)>0?toUsd(isBsMethod(p.method)?redondearBs(p.amountEntered):p.amountEntered,p.method,rate):0),0);
@@ -317,14 +319,14 @@ export default function Sales() {
                     Confirmar pago · {money(orderTotal(current))}
                   </button>
                   <div className="row">
-                    <button className="btn muted" disabled={savingEdit} onClick={() => {setEditItems(structuredClone(current.items));setEdit(v=>!v);}}>{edit?'Cerrar edición':'Editar'}</button>
+                    <button className="btn muted" disabled={savingEdit} onClick={() => {setEditItems(structuredClone(current.items));setEditVersion(current.version||0);setEdit(v=>!v);}}>{edit?'Cerrar edición':'Editar'}</button>
                     <button className="btn danger-outline" onClick={requestCancel}>Cancelar</button>
                   </div>
 
                   {edit && (
                     <div className="edit-box">
                       <p>Edita cantidades y notas antes de pagar.</p>
-                      <CartRows items={editItems} notes setItems={setEditItems}/><button className="btn primary" disabled={savingEdit||!editItems.length} onClick={async()=>{setSavingEdit(true);try{const result=await editOrder(current.id,editItems);if(result===false)throw Error('No se confirmó el guardado');setEdit(false);setMsg('Cambios de comanda guardados.');}catch(e){setMsg(e.message);}finally{setSavingEdit(false);}}}>Guardar cambios de comanda</button>
+                      <CartRows items={editItems} notes setItems={setEditItems}/><button className="btn primary" disabled={savingEdit||!editItems.length} onClick={async()=>{if(cloudConfigured&&!hasSpecial('sales_edit')){setEditPending({id:current.id,items:structuredClone(editItems),version:editVersion});return;}setSavingEdit(true);try{const result=await editOrder(current.id,editItems,editVersion);if(result===false)throw Error('No se confirmó el guardado');setEdit(false);setMsg('Cambios de comanda guardados.');}catch(e){setMsg(e.message);}finally{setSavingEdit(false);}}}>Guardar cambios de comanda</button>
                     </div>
                   )}
                 </>
@@ -339,9 +341,10 @@ export default function Sales() {
             </div>
           )}
 
-          {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
-          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
-            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por el dueño');
+          {editPending&&<Autorizacion accion="modificación de comanda" detalle="Autoriza únicamente los cambios de esta comanda." onCancel={()=>setEditPending(null)} onAuthorize={async(email,password)=>{await editWithManager(email,password,editPending.id,editPending.items,editPending.version);setEditPending(null);setEdit(false);setMsg('Cambios de comanda autorizados y guardados.');}}/>}
+           {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
+          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="Introduce el correo y contraseña de una cuenta con permiso de anulación." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
+            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por cuenta habilitada');
             else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
             setCancelPending(null);setMsg('Pedido anulado con autorización.');
           }} />}
