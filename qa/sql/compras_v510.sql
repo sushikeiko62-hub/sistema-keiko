@@ -76,6 +76,7 @@ BEGIN
  ELSE
   v_id:=p_data->>'employeeId';
   SELECT x INTO e FROM jsonb_array_elements(coalesce(st->'employees','[]')) x WHERE x->>'id'=v_id AND x->>'active'='true';
+  IF e IS NULL AND p_action='advance_create' AND EXISTS(SELECT 1 FROM public.profiles pr WHERE pr.id::text=v_id AND pr.role='delivery' AND pr.active) AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employees','[]')) x WHERE x->>'driverProfileId'=v_id) THEN e:=jsonb_build_object('id',v_id,'payMode','delivery','driverProfileId',v_id,'active',true);END IF;
   IF e IS NULL THEN RAISE EXCEPTION 'Empleado no autorizado' USING ERRCODE='42501'; END IF;
   IF method='Efectivo Bs' THEN
    b:=coalesce(nullif(p_data->>'cashBranchId',''),nullif(p_data->>'branchId',''));
@@ -83,6 +84,7 @@ BEGIN
    IF p.role<>'owner' AND coalesce(keiko_private.jornada_actual(u)->>'mode','')<>'admin' AND b IS DISTINCT FROM keiko_private.jornada_sede(u) THEN RAISE EXCEPTION 'Caja de otra sede no autorizada' USING ERRCODE='42501'; END IF;
   ELSE b:=NULL; END IF;
   IF p_action='salary_save' THEN
+   IF e->>'driverProfileId' IS NOT NULL AND p_data->>'mode'<>'delivery' THEN RAISE EXCEPTION 'Empleado vinculado a reparto';END IF;
    IF p_data->>'mode'='delivery' THEN e:=e||jsonb_build_object('payMode','delivery','salaryCents',NULL,'payPeriodDays',NULL,'payCurrency',NULL,'salaryBs',0);
    ELSIF p_data->>'mode'='salary' THEN
     salary:=(p_data->>'salaryCents')::numeric;scheduled:=(p_data->>'scheduledDays')::int;
@@ -93,7 +95,7 @@ BEGIN
    ELSE RAISE EXCEPTION 'Modalidad inválida'; END IF;
    st:=jsonb_set(st,'{employees}',(SELECT jsonb_agg(CASE WHEN x->>'id'=v_id THEN e ELSE x END ORDER BY ord) FROM jsonb_array_elements(st->'employees') WITH ORDINALITY a(x,ord)),true);
   ELSE
-   IF e->>'payMode' IS DISTINCT FROM 'salary' OR method IS NULL OR method NOT IN ('Efectivo Bs','Pago móvil','Transferencia','Punto de venta') THEN RAISE EXCEPTION 'Modalidad o método inválido'; END IF;
+   IF (e->>'payMode' IS DISTINCT FROM 'salary' AND NOT (p_action='advance_create' AND e->>'payMode'='delivery' AND EXISTS(SELECT 1 FROM public.profiles pr WHERE pr.id::text=coalesce(e->>'driverProfileId',e->>'id') AND pr.role='delivery' AND pr.active))) OR method IS NULL OR method NOT IN ('Efectivo Bs','Pago móvil','Transferencia','Punto de venta') THEN RAISE EXCEPTION 'Modalidad o método inválido'; END IF;
    reason:=btrim(coalesce(p_data->>'reason',''));
    IF p_action='advance_create' THEN
     amount:=(p_data->>'amount')::numeric;
