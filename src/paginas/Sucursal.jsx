@@ -11,11 +11,11 @@ export default function Branch() {
     const [notice,setNotice] = useState('');
     const [ingredientId, setIngredientId] = useState(db.ingredients[0]?.id || '');
     const [qty, setQty] = useState('');
-    const [reason, setReason] = useState('Reposición');
-    const [newName, setNewName] = useState('');
-    const [unit, setUnit] = useState('g');
+    const [reason, setReason] = useState('Ajuste');
+    
+    
     const [dailyClosings,setDailyClosings]=useState(false);
-    const [kind,setKind]=useState('entrada');
+    const [kind,setKind]=useState('salida');
     const activeBranch=jornada?.mode==='admin'?null:db.settings.activeBranchId;
     const movements=db.stockMovements||[];
     // Inventario único: el movimiento conserva branchId para auditoría, pero el saldo es central.
@@ -60,7 +60,7 @@ export default function Branch() {
             Cantidad (positiva según tipo seleccionado)
             <input type="number" value={qty} onChange={e => setQty(e.target.value)} placeholder="Ej. 500"/>
           </label>
-          <label>Tipo de movimiento<select value={kind} onChange={e=>setKind(e.target.value)}><option value="entrada">Compra o entrada</option><option value="salida">Salida o ajuste</option><option value="merma">Merma real pesada</option></select></label>
+          <label>Tipo de movimiento<select value={kind} onChange={e=>setKind(e.target.value)}><option value="entrada">Ajuste positivo autorizado</option><option value="salida">Salida o ajuste</option><option value="merma">Merma real pesada</option></select></label>
           <label>
             Motivo
             <input value={reason} onChange={e => setReason(e.target.value)}/>
@@ -80,27 +80,7 @@ export default function Branch() {
             });
               setQty('');
           }}>Guardar movimiento</button>
-              <div className="section-foot">
-                <h3>Nuevo ingrediente</h3>
-                <div className="row">
-                  <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nombre"/>
-                  <select value={unit} onChange={e => setUnit(e.target.value)}>
-                    <option>g</option>
-                    <option>kg</option>
-                    <option>unidad</option>
-                    <option>ml</option>
-                    <option>l</option>
-                  </select>
-                </div>
-                <button className="btn muted" disabled={!newName.trim()} onClick={async () => {
-                    if (cloudConfigured) { try {await operate('new_ingredient',{name:newName.trim(),unit,branchId:activeBranch});setNewName('');setNotice('Ingrediente creado en la nube.');} catch(e){setNotice(e.message);}return;}
-                    update(s => {
-                    s.ingredients.push({ id: uid(), name: newName.trim(), unit, stock: 0, min: 0 });
-                    return s;
-                });
-                    setNewName('');
-                }}>Crear ingrediente</button>
-              </div>
+              <p className="help">Registra ingredientes nuevos y entradas de mercancía en Gastos y compras. Aquí solo se gestionan ajustes y mermas.</p>
             </section>
           </div>
           <section className="panel">
