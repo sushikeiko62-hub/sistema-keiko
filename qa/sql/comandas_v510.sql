@@ -64,13 +64,14 @@ BEGIN
     THEN RAISE EXCEPTION 'Sin permiso para esta operación' USING ERRCODE='42501'; END IF;
  IF prof.role='kitchen' AND p_action<>'order_status' THEN RAISE EXCEPTION 'Acción exclusiva de cocina' USING ERRCODE='42501'; END IF;
  IF p_action='cancel_order' AND prof.role <> 'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? 'sales_cancel') THEN RAISE EXCEPTION 'Anulación requiere verificación del dueño' USING ERRCODE='42501'; END IF;
+ IF p_action='edit_order' AND prof.role<>'owner' AND NOT (coalesce(prof.permissions,'[]'::jsonb) ? 'sales_edit') THEN RAISE EXCEPTION 'Edición requiere autorización' USING ERRCODE='42501'; END IF;
  IF p_action='extra_trip' AND prof.role<>'owner' THEN RAISE EXCEPTION 'Solo el dueño fija tarifas extraordinarias' USING ERRCODE='42501'; END IF;
  IF p_action IN ('stock_move','new_ingredient','stock_close') THEN
    IF prof.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL AND keiko_private.jornada_sede(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
    b:=CASE WHEN keiko_private.jornada_actual(u)->>'mode'='admin' OR prof.role='owner' AND p_data->>'branchId' IS NULL THEN NULL ELSE keiko_private.jornada_sede(u) END;
    IF p_data->>'branchId' IS NOT NULL AND p_data->>'branchId' IS DISTINCT FROM b AND prof.role<>'owner' THEN RAISE EXCEPTION 'Sede de auditoría inválida' USING ERRCODE='42501'; END IF;
  ELSE
- b := CASE WHEN prof.role='owner' THEN coalesce(nullif(p_data->>'branchId',''),data #>> '{settings,activeBranchId}','central')
+ b := CASE WHEN prof.role='owner' OR (prof.role='manager' AND p_action IN ('edit_order','cancel_order','set_discount_v5') AND coalesce(prof.permissions,'[]'::jsonb) ? (CASE p_action WHEN 'edit_order' THEN 'sales_edit' WHEN 'cancel_order' THEN 'sales_cancel' ELSE 'sales_discount' END)) THEN coalesce(nullif(p_data->>'branchId',''),data #>> '{settings,activeBranchId}','central')
             ELSE keiko_private.jornada_sede(u) END;
  IF prof.role<>'owner' AND (b IS NULL OR b IS DISTINCT FROM p_data->>'branchId') THEN RAISE EXCEPTION 'Confirma la sede de tu jornada' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(data->'branches','[]'::jsonb)) t WHERE t->>'id'=b AND t->>'active'='true')
@@ -158,8 +159,9 @@ BEGIN
        'createdAt',v_now,'createdBy',u::text,'version',1,'branchId',b);
      data:=jsonb_set(data,'{orders}',jsonb_build_array(outrow)||coalesce(data->'orders','[]'::jsonb),true);
    ELSE
-     outrow:=jsonb_set(v_order - 'discountPercent' - 'discountAuthorizedBy' - 'discountAt' - 'discountItems','{items}',v_rows,true);
-     outrow:=jsonb_set(outrow,'{version}',to_jsonb(coalesce((v_order->>'version')::int,0)+1),true);
+     IF p_data ? 'version' AND (p_data->>'version')::int IS DISTINCT FROM coalesce((v_order->>'version')::int,0) THEN RAISE EXCEPTION 'Pedido cambió; vuelve a revisar'; END IF;
+      outrow:=jsonb_set(v_order - 'discountPercent' - 'discountAuthorizedBy' - 'discountAt' - 'discountItems','{items}',v_rows,true);
+     outrow:=jsonb_set(outrow,'{version}',to_jsonb(coalesce((v_order->>'version')::int,0)+1),true)||jsonb_build_object('editedBy',u::text,'editedAt',v_now);
      data:=jsonb_set(data,'{orders}',(SELECT jsonb_agg(CASE WHEN o->>'id'=v_id THEN outrow ELSE o END) FROM jsonb_array_elements(data->'orders') o),false);
    END IF;
 
