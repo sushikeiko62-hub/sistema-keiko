@@ -18,7 +18,7 @@ export async function executeOperation(action, data = {}, requestId = crypto.ran
 export async function executeWithManager(email, password, action, data = {}) {
   if (!supabaseUrl || !supabasePublishableKey) throw Error('Nube no configurada');
   const isolated = createClient(supabaseUrl, supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey:'keiko-auth-approval-'+crypto.randomUUID() }
   });
   try {
     const { data: auth, error } = await isolated.auth.signInWithPassword({ email: email.trim(), password });
@@ -31,6 +31,6 @@ export async function executeWithManager(email, password, action, data = {}) {
     }
     return await executeOperation(action, data, crypto.randomUUID(), isolated);
   } finally {
-    await isolated.auth.signOut().catch(() => {});
+    await isolated.auth.signOut({scope:'local'}).catch(() => {});
   }
 }
