@@ -27,7 +27,7 @@ export default function Sales() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [msg, setMsg] = useState('');
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState(false),[editItems,setEditItems]=useState([]),[savingEdit,setSavingEdit]=useState(false);
   const [cancelPending,setCancelPending]=useState(null);
   const [discount,setDiscount]=useState('0');
   const [discountPending,setDiscountPending]=useState(null);
@@ -115,7 +115,7 @@ export default function Sales() {
     try{await operate('cancel_order',{orderId:current.id,reason:'Anulación autorizada por usuario delegado',branchId});setMsg('Pedido anulado con autorización.');}catch(e){setMsg(e.message);}
   };
   const pay = async () => {
-    if (!current) return;
+    if (!current||edit||savingEdit) return;
     const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
@@ -247,7 +247,7 @@ export default function Sales() {
 
               {current.items.map(i => (
                 <div className="simple-line" key={i.productId}>
-                  {i.qty} × {i.name}
+                  {i.qty} × {i.name}{i.note&&<small> · Nota: {i.note}</small>}
                   <b>{money(i.qty * i.price)}</b>
                 </div>
               ))}
@@ -316,30 +316,27 @@ export default function Sales() {
                         <span>Restante por pagar</span>
                         <b>{changePreview?money(Math.max(0,-changePreview.diferenciaUsd)):'Sin tasa disponible'}</b>
                       </div>
-                      <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(paymentPreview.payments?.some(p=>p.method==='Efectivo Bs')?paymentPreview.changeBs:changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; el vuelto real se descuenta una sola vez.</small></div>
+                      <div className="change-dual" aria-live="polite"><strong>Vuelto del cliente</strong><div><span>En dólares</span><b data-testid="vuelto-usd">{changePreview?money(changePreview.montoUsd):'—'}</b></div><div><span>Equivalente en bolívares · euro BCV</span><b data-testid="vuelto-bs">{changePreview?.montoBs!=null?moneyBs(paymentPreview.payments?.some(p=>p.method==='Efectivo Bs')?paymentPreview.changeBs:changePreview.montoBs):'Tasa no disponible'}</b></div><small>Equivalencias informativas; verifica el efectivo real abajo.</small></div>
                       {paymentPreview.payments?.some(p => p.changeUsd > 0 || p.changeBs > 0) && (
                         <div className="notice compact">
-                          Vuelto a entregar por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
+                          Vuelto efectivo a entregar por método: {paymentPreview.payments.filter(p => p.changeUsd > 0 || p.changeBs > 0).map(p => p.changeBs > 0 ? `${p.method}: ${moneyBs(p.changeBs)}` : `${p.method}: ${money(p.changeUsd)}`).join(' · ')}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <button className="btn primary full" onClick={pay} disabled={!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
+                  <button className="btn primary full" onClick={pay} disabled={edit||savingEdit||!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
                     Confirmar pago · {money(orderTotal(current))}
                   </button>
                   <div className="row">
-                    <button className="btn muted" onClick={() => setEdit(v => !v)}>Editar</button>
+                    <button className="btn muted" disabled={savingEdit} onClick={() => {setEditItems(structuredClone(current.items));setEdit(v=>!v);}}>{edit?'Cerrar edición':'Editar'}</button>
                     <button className="btn danger-outline" onClick={requestCancel}>Cancelar</button>
                   </div>
 
                   {edit && (
                     <div className="edit-box">
-                      <p>Editar cantidades antes de pagar</p>
-                      <CartRows items={current.items} notes remote setItems={async v => {
-                        try { await editOrder(current.id, v); }
-                        catch (e) { setMsg(String(e)); }
-                      }} />
+                      <p>Edita cantidades y notas antes de pagar.</p>
+                      <CartRows items={editItems} notes setItems={setEditItems}/><button className="btn primary" disabled={savingEdit||!editItems.length} onClick={async()=>{setSavingEdit(true);try{const result=await editOrder(current.id,editItems);if(result===false)throw Error('No se confirmó el guardado');setEdit(false);setMsg('Cambios de comanda guardados.');}catch(e){setMsg(e.message);}finally{setSavingEdit(false);}}}>Guardar cambios de comanda</button>
                     </div>
                   )}
                 </>
