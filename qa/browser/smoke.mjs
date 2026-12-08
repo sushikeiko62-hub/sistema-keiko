@@ -2,7 +2,7 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
 const base='http://127.0.0.1:4173';
-const fixture={settings:{businessName:'KEIKO QA',activeBranchId:'central',bsPerUsd:300,bcvRateMeta:{fuente:'QA',moneda:'EUR',consultadoEn:'2026-12-04T12:00:00Z',fechaVigencia:'2026-12-04'}},branches:[{id:'central',name:'Central QA',active:true},{id:'delivery',name:'Delivery QA',active:true}],users:[{id:'qa-owner',name:'Dueño QA',role:'owner',active:true,branchId:'central'},{id:'qa-cashier',name:'Cajera QA',role:'cashier',active:true,branchId:'central',permissions:['ventas','caja']}],employees:[{id:'qa-employee',name:'Empleado QA',active:true,branchId:'central',salaryBs:700}],products:[],ingredients:[],orders:[{id:'paid-central',items:[{productId:'i',name:'QA',qty:1,price:10}],status:'delivered',paidAt:'2026-12-04T10:00:00Z',branchId:'central',payments:[]},{id:'paid-delivery',items:[{productId:'i',name:'QA',qty:1,price:20}],status:'delivered',paidAt:'2026-12-04T11:00:00Z',branchId:'delivery',payments:[]},{id:'qa-order-vuelto',items:[{productId:'qa-item',name:'Producto QA',qty:1,price:12}],origin:'local',status:'pending',createdAt:'2026-12-04T12:00:00Z',branchId:'central'}],sessions:[],payroll:[],employeePurchases:[],attendance:[],trips:[],extraTrips:[],stockMovements:[{id:'stock1',ingredientId:'qa-stock',qty:5,reason:'Entrada central QA',branchId:'central',at:'2026-12-04T10:00:00Z'},{id:'stock2',ingredientId:'qa-stock',qty:-1,reason:'Salida delivery QA',branchId:'delivery',at:'2026-12-04T11:00:00Z'}],suppliers:[],expenses:[],employeeAdvances:[]};
+const fixture={settings:{businessName:'KEIKO QA',activeBranchId:'central',bsPerUsd:300,bcvRateMeta:{fuente:'QA',moneda:'EUR',consultadoEn:'2026-12-04T12:00:00Z',fechaVigencia:'2026-12-04'}},branches:[{id:'central',name:'Central QA',active:true},{id:'delivery',name:'Delivery QA',active:true}],users:[{id:'qa-owner',name:'Dueño QA',role:'owner',active:true,branchId:'central'},{id:'qa-cashier',name:'Cajera QA',role:'cashier',active:true,branchId:'central',permissions:['ventas','caja']}],employees:[{id:'qa-employee',name:'Empleado QA',active:true,branchId:'central',salaryBs:700}],products:[{id:'qa-item',name:'Roll QA',description:'Descripción exclusiva QA',category:'Rolls QA',price:12,available:true,recipe:[{ingredientId:'qa-rice',quantity:0.1}]}],ingredients:[{id:'qa-rice',name:'Arroz QA',unit:'kg',stock:10}],orders:[{id:'paid-central',items:[{productId:'i',name:'QA',qty:1,price:10}],status:'delivered',paidAt:'2026-12-04T10:00:00Z',branchId:'central',payments:[]},{id:'paid-delivery',items:[{productId:'i',name:'QA',qty:1,price:20}],status:'delivered',paidAt:'2026-12-04T11:00:00Z',branchId:'delivery',payments:[]},{id:'qa-order-vuelto',items:[{productId:'qa-item',name:'Producto QA',qty:1,price:12}],origin:'local',status:'pending',createdAt:'2026-12-04T12:00:00Z',branchId:'central'}],sessions:[{id:'qa-old',branchId:'central',openedAt:'2026-11-28T00:00:00Z',closedAt:'2026-11-28T12:00:00Z',countedBs:100,countedUsd:5,movements:[]},{id:'qa-last',branchId:'central',openedAt:'2026-11-29T00:00:00Z',closedAt:'2026-11-29T12:00:00Z',countedBs:750,countedUsd:35,movements:[]},{id:'qa-other',branchId:'delivery',openedAt:'2026-11-30T00:00:00Z',closedAt:'2026-11-30T12:00:00Z',countedBs:900,countedUsd:50,movements:[]}],payroll:[],employeePurchases:[],attendance:[],trips:[],extraTrips:[],stockMovements:[{id:'stock1',ingredientId:'qa-stock',qty:5,reason:'Entrada central QA',branchId:'central',at:'2026-12-04T10:00:00Z'},{id:'stock2',ingredientId:'qa-stock',qty:-1,reason:'Salida delivery QA',branchId:'delivery',at:'2026-12-04T11:00:00Z'}],suppliers:[],expenses:[],employeeAdvances:[]};
 const browser=await chromium.launch({headless:true});
 try{
  const context=await browser.newContext({viewport:{width:1280,height:900}});
@@ -10,6 +10,17 @@ try{
  await context.addInitScript(({state,id})=>{if(!localStorage.getItem('sushi-keiko-prototype-v3'))localStorage.setItem('sushi-keiko-prototype-v3',JSON.stringify(state));sessionStorage.setItem('sushi-keiko-user',id);},{state:fixture,id:'qa-owner'});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/gastos');await page.getByLabel('Sede de trabajo').selectOption('central');await page.getByRole('button',{name:'Confirmar sede'}).click();await page.getByRole('heading',{name:'Gastos y compras',exact:true}).waitFor();
+ await page.goto(base+'/menu');await page.getByRole('heading',{name:'Gestión del menú'}).waitFor();
+ const info=page.locator('details').filter({hasText:'Ver información del producto'}).first();
+ await info.locator('summary').click();assert.equal(await info.evaluate(e=>e.open),true);
+ await info.getByText('Descripción exclusiva QA',{exact:true}).waitFor();
+ await info.getByText(/Arroz QA/).waitFor();await info.locator('summary').click();assert.equal(await info.evaluate(e=>e.open),false);
+ await page.goto(base+'/caja');await page.getByRole('heading',{name:'Abrir caja'}).waitFor();
+ assert.equal(await page.getByLabel('Efectivo inicial en bolívares').inputValue(),'750');
+ assert.equal(await page.getByLabel('Efectivo inicial en USD').inputValue(),'35');
+ await page.goto(base+'/ventas');await page.getByText('Sonido siempre habilitado',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Activar sonido de pedidos'}).count(),0);
+ await page.goto(base+'/gastos');await page.getByRole('heading',{name:'Gastos y compras',exact:true}).waitFor();
  await page.getByLabel('Nombre',{exact:true}).fill('Proveedor QA');
  await page.getByRole('button',{name:'Registrar proveedor'}).click();
  await page.getByText('Proveedor registrado.',{exact:true}).waitFor();
@@ -29,7 +40,7 @@ try{
  await page.goto(base+'/empleados');await page.getByRole('heading',{name:'Personal y asistencia',exact:true}).waitFor();await page.getByRole('heading',{name:'Asistencia semanal',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Nómina semanal y vales',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Historial de nómina',exact:true}).count(),0);
  await page.goto(base+'/nomina');await page.getByRole('heading',{name:'Nómina semanal',exact:true}).waitFor();
  await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});
- await page.getByLabel('Salario semanal Bs').fill('700');
+ await page.getByLabel('Moneda del salario').selectOption('VES');await page.getByLabel('Salario semanal Bs').fill('700');
  await page.getByLabel('Días laborables de la semana').fill('7');
  await page.getByRole('button',{name:'Guardar remuneración'}).click();await page.getByText('Remuneración guardada.',{exact:true}).waitFor();
  await page.goto(base+'/vales');await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});await page.getByLabel('Monto Bs',{exact:true}).fill('100');await page.getByLabel('Motivo',{exact:true}).fill('Vale QA');await page.getByRole('button',{name:'Registrar adelanto'}).click();await page.getByText('Adelanto registrado.',{exact:true}).waitFor();
