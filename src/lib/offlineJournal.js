@@ -1,0 +1,85 @@
+/**
+ * Durable command journal. Never stores passwords, Auth tokens or bank credentials.
+ * All writes complete before the server call is made. IDs are never regenerated
+ * on retry. A rejected operation blocks later operations instead of being deleted.
+ */
+const DB='keiko-offline-v512', STORE='journals';
+export const QUEUEABLE=new Set(['create_order','edit_order','cancel_order','pay_order','order_status','open_shift','cash_move','close_shift','stock_move','stock_close','delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5','delivery_settle_batch_v5','assign_trip','trip_delivered','extra_trip','attendance_mark','employee_register','employee_set_active','employee_link_driver','payroll_run','payroll_run_v5']);
+export const scopeKey=({userId,branchId})=>JSON.stringify([userId,branchId]);
+export function failureKind(error){
+ const status=Number(error?.status),code=String(error?.code||''),message=String(error?.message||error||'');
+ if(error?.name==='AbortError'||error?.name==='TypeError'||status===0||[408,429,500,502,503,504].includes(status)||/Failed to fetch|fetch failed|network|load failed|connection|timeout|timed out|bad gateway|service unavailable/i.test(message))return 'transport';
+ if(status===401||code==='PGRST301'||/jwt expired/i.test(message))return 'auth';
+ return 'conflict';
+}
+export function newEntry({scope,action,data,id,now=new Date().toISOString(),projection=null}){
+ if(!scope?.userId||!scope?.branchId||!QUEUEABLE.has(action)||!id)throw Error('Operación fuera del registro transaccional');
+ if(data?.branchId!==scope.branchId)throw Error('Sucursal no coincide con la jornada');
+ return {id,scope:{...scope},action,data:structuredClone(data),createdAt:now,state:'pending',projection:projection&&structuredClone(projection),attempts:0,error:null};
+}
+export function appendEntry(journal,entry){
+ if(journal.scope!==scopeKey(entry.scope))throw Error('Cuenta o sucursal distinta');
+ if(journal.entries.some(x=>x.id===entry.id))throw Error('Identificador repetido');
+ return {...journal,entries:[...journal.entries,entry]};
+}
+export const emptyJournal=scope=>({scope:scopeKey(scope),entries:[],snapshot:null,lastSync:null});
+export function replaceEntry(journal,id,update){
+ return {...journal,entries:journal.entries.map(x=>x.id===id?{...x,...update}:x)};
+}
+export function pendingCount(journal){return journal.entries.filter(x=>x.state!=='synced').length;}
+export function firstPending(journal){return journal.entries.find(x=>x.state!=='synced')||null;}
+export function compactJournal(journal){return {...journal,entries:journal.entries.filter(x=>x.state!=='synced')};}
+export function exportPending(journal){return JSON.stringify({format:'keiko-offline-v512',scope:journal.scope,entries:journal.entries.filter(x=>x.state!=='synced')},null,2);}
+function openDb(indexedDBImpl=globalThis.indexedDB){
+ if(!indexedDBImpl)return Promise.reject(Error('Este dispositivo no admite almacenamiento persistente'));
+ return new Promise((resolve,reject)=>{
+  const req=indexedDBImpl.open(DB,1);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:'scope'});};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Cierra otras pestañas para actualizar el almacenamiento'));
+ });
+}
+/** Atomic read-modify-write, serialized by IndexedDB even across tabs. */
+export async function mutateJournal(scope,mutate,indexedDBImpl){
+ const db=await openDb(indexedDBImpl);
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readwrite');const store=tx.objectStore(STORE);let next;
+  const read=store.get(scopeKey(scope));
+  read.onsuccess=()=>{try{next=mutate(read.result||emptyJournal(scope));store.put(next);}catch(e){reject(e);tx.abort();}};
+  tx.oncomplete=()=>resolve(next);tx.onerror=()=>reject(tx.error||Error('No se pudo guardar'));tx.onabort=()=>reject(tx.error||Error('No se pudo guardar'));
+ });}finally{db.close();}
+}
+export const readJournal=(scope,indexedDBImpl)=>mutateJournal(scope,j=>j,indexedDBImpl);
+export const addToJournal=(entry,indexedDBImpl)=>mutateJournal(entry.scope,j=>appendEntry(j,entry),indexedDBImpl);
+export const setJournalEntry=(scope,id,patch,indexedDBImpl)=>mutateJournal(scope,j=>replaceEntry(j,id,patch),indexedDBImpl);
+export async function saveSnapshot(scope,snapshot,indexedDBImpl){
+ return mutateJournal(scope,j=>({...j,snapshot:structuredClone(snapshot),lastSync:new Date().toISOString()}),indexedDBImpl);
+}
+/** Only one replay per account/branch on this device. Never replays as a different user. */
+export async function replayJournal({scope,send,confirmed,read=readJournal,patch=setJournalEntry,locks=globalThis.navigator?.locks}){
+ if(!locks?.request)throw Error('Sincronización segura no disponible en este navegador');
+ return locks.request('keiko-sync:'+scopeKey(scope),async()=>{
+  let count=0;
+  for(;;){
+   const row=firstPending(await read(scope));
+   if(!row)return {state:'connected',count};
+   if(row.state==='conflict')return {state:'conflict',count,id:row.id,error:row.error};
+   if(scopeKey(row.scope)!==scopeKey(scope))throw Error('Cuenta distinta');
+   await patch(scope,row.id,{attempts:row.attempts+1,state:'sending',error:null});
+   let result;
+   try{result=await send(row.action,row.data,row.id);}
+   catch(error){
+    const kind=failureKind(error),state=kind==='conflict'?'conflict':'pending';
+    await patch(scope,row.id,{state,error:String(error?.message||error)});
+    return {state:kind,count,id:row.id,error:String(error?.message||error)};
+   }
+   // Refresh the server snapshot before deleting. If the refresh fails, retry
+   // using the same request ID (server returns the original receipt).
+   try{await confirmed(result,row);}catch(error){
+    await patch(scope,row.id,{state:'pending',error:String(error?.message||error)});
+    return {state:'transport',count,id:row.id,error:String(error?.message||error)};
+   }
+   await patch(scope,row.id,{state:'synced',error:null});
+   count++;
+  }
+ });
+}
