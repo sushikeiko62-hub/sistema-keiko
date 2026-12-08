@@ -2,7 +2,8 @@
  * NAVEGACIÓN Y ACCESO
  * Lista de opciones del menú, inicio de sesión y estructura general.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { avisadorMesa, detectarNuevosPedidosMesa } from '../lib/avisosMesa';
 import {sedesAutorizadas,esAdministrador,PANELES_SEDE,PANELES_CENTRALES} from '../lib/jornada';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, KeyRound, BookOpen, ChefHat, LayoutDashboard, LogOut, Menu, Package, QrCode, ShoppingCart, Truck, Users, Wallet, X, ScrollText, MonitorUp, Settings, Building2, ChartColumn, ClipboardCheck, UtensilsCrossed } from 'lucide-react';
@@ -133,6 +134,28 @@ export default function Shell() {
   const changeBranch=async(id)=>{if(branchBusy)return;setBranchBusy(true);setBranchError('');try{await seleccionarJornada('admin',id||null);}catch(e){setBranchError(e.message);}finally{setBranchBusy(false);}};
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Mantener las alertas de mesa activas aunque se cambie de pantalla.
+  const vistosSonido = useRef(new Set());
+  const identidadSonido = user?.id || null;
+  const sedeSonido = jornada?.branchId || null;
+  const puedeSonar = !!(user && sedeSonido && canAccess(user,'ventas'));
+  useEffect(() => {
+    const desbloquear = () => { void avisadorMesa.desbloquear(); };
+    const eventos = ['pointerdown','touchend','keydown','click'];
+    eventos.forEach(e => window.addEventListener(e, desbloquear, true));
+    return () => eventos.forEach(e => window.removeEventListener(e, desbloquear, true));
+  }, []);
+  useEffect(() => {
+    vistosSonido.current.clear();
+    avisadorMesa.limpiar();
+  }, [identidadSonido]);
+  useEffect(() => {
+    if (!puedeSonar) { avisadorMesa.limpiar(); return; }
+    const nuevas = detectarNuevosPedidosMesa(db.orders, vistosSonido.current, sedeSonido);
+    nuevas.forEach(o => vistosSonido.current.add(o.id));
+    if (nuevas.length) avisadorMesa.avisar();
+  }, [db.orders, identidadSonido, sedeSonido, puedeSonar]);
 
   if (cloudConfigured && cloudState.loading) return <div className="login-screen"><div className="login-card">Conectando Sushi Keiko a Supabase…</div></div>;
   if (!user) return <Login />;

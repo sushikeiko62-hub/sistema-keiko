@@ -11,14 +11,14 @@ import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/ta
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
 import {calcularVuelto} from '../lib/vuelto';
-import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } from '../lib/avisosMesa';
+import { ordenesMesaPendientes, detectarNuevosPedidosMesa, avisadorMesa } from '../lib/avisosMesa';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
 function buildStoredPayments(rows,rate,totalUsd,hasVerifiedRate){try{return calcularCobroKeiko(rows,rate,totalUsd,hasVerifiedRate);}catch(e){return {error:e.message};}}
 
 export default function Sales() {
-  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [tableId, setTableId] = useState('');
   const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
@@ -29,14 +29,14 @@ export default function Sales() {
   const [msg, setMsg] = useState('');
   const [edit, setEdit] = useState(false),[editItems,setEditItems]=useState([]),[savingEdit,setSavingEdit]=useState(false);
   const [cancelPending,setCancelPending]=useState(null);
+  const [editPending,setEditPending]=useState(null);
+  const [editVersion,setEditVersion]=useState(0);
   const [discount,setDiscount]=useState('0');
   const [discountPending,setDiscountPending]=useState(null);
   const [category, setCategory] = useState('Todos');
   const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
-  const [sonidoMesaActivo,setSonidoMesaActivo] = useState(false);
   const [errorSonidoMesa,setErrorSonidoMesa] = useState('');
   const [alertasMesa,setAlertasMesa] = useState([]);
-  const audioMesaRef = useRef(null);
   const vistosMesaRef = useRef(new Set());
 
   const rate = Number(db.settings.bsPerUsd || 1);
@@ -59,26 +59,17 @@ export default function Sales() {
     nuevas.forEach(o => vistosMesaRef.current.add(o.id));
     if (!nuevas.length) return;
     setAlertasMesa(prev => [...new Set([...prev, ...nuevas.map(o=>o.id)])]);
-    if (sonidoMesaActivo) sonarAvisoPedido(audioMesaRef.current);
-  }, [db.orders,branchId,sonidoMesaActivo]);
+  }, [db.orders,branchId]);
 
-  const activarSonidoMesa = async () => {
-    try {
-      const Constructor = window.AudioContext || window.webkitAudioContext;
-      if (!Constructor) throw Error('Este navegador no permite alertas sonoras.');
-      const contexto = audioMesaRef.current || new Constructor();
-      audioMesaRef.current = contexto;
-      await contexto.resume();
-      sonarAvisoPedido(contexto); // Prueba audible al activarlo.
-      setSonidoMesaActivo(true);
-      setErrorSonidoMesa('');
-    } catch(e) { setSonidoMesaActivo(false); setErrorSonidoMesa('No fue posible activar el sonido: '+e.message); }
+  const probarSonidoMesa = async () => {
+    const ok = await avisadorMesa.probar();
+    setErrorSonidoMesa(ok ? '' : 'El navegador no permite reproducir audio. Revisa el volumen y los permisos de sonido.');
   };
 
   useEffect(() => {
     setPayments([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
     setMsg('');
-    setEdit(false);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
+    setEdit(false);setEditPending(null);setDiscount('0');setDiscountPending(null);setRoute('normal');setRouteFee('0');setRouteReason('');setCollectUsd(true);
   }, [selected]);
 
   const receivedPreview=payments.reduce((sum,p)=>sum+(Number(p.amountEntered)>0?toUsd(isBsMethod(p.method)?redondearBs(p.amountEntered):p.amountEntered,p.method,rate):0),0);
@@ -144,9 +135,8 @@ export default function Sales() {
           <strong>Pedidos por QR de mesa: {mesasPendientes.length} pendientes</strong>
           {alertasMesa.some(id=>mesasPendientes.some(o=>o.id===id)) && <span className="badge badge-pending" role="status">Nuevas comandas</span>}
         </div>
-        <button className="btn muted" type="button" onClick={activarSonidoMesa}>
-          {sonidoMesaActivo ? 'Probar sonido de pedidos' : 'Activar sonido de pedidos'}
-        </button>
+        <span className="badge badge-approved">Sonido siempre habilitado</span>
+        <button className="btn muted" type="button" onClick={probarSonidoMesa}>Probar sonido de pedidos</button>
         {errorSonidoMesa && <p className="help" role="status">{errorSonidoMesa}</p>}
         {mesasPendientes.length > 0 && <div className="mesa-alert-orders" role="status" aria-live="polite">
           {mesasPendientes.map(o=><button key={o.id} type="button" className={'mesa-alert-order '+(alertasMesa.includes(o.id)?'new':'')} onClick={()=>{
@@ -329,14 +319,14 @@ export default function Sales() {
                     Confirmar pago · {money(orderTotal(current))}
                   </button>
                   <div className="row">
-                    <button className="btn muted" disabled={savingEdit} onClick={() => {setEditItems(structuredClone(current.items));setEdit(v=>!v);}}>{edit?'Cerrar edición':'Editar'}</button>
+                    <button className="btn muted" disabled={savingEdit} onClick={() => {setEditItems(structuredClone(current.items));setEditVersion(current.version||0);setEdit(v=>!v);}}>{edit?'Cerrar edición':'Editar'}</button>
                     <button className="btn danger-outline" onClick={requestCancel}>Cancelar</button>
                   </div>
 
                   {edit && (
                     <div className="edit-box">
                       <p>Edita cantidades y notas antes de pagar.</p>
-                      <CartRows items={editItems} notes setItems={setEditItems}/><button className="btn primary" disabled={savingEdit||!editItems.length} onClick={async()=>{setSavingEdit(true);try{const result=await editOrder(current.id,editItems);if(result===false)throw Error('No se confirmó el guardado');setEdit(false);setMsg('Cambios de comanda guardados.');}catch(e){setMsg(e.message);}finally{setSavingEdit(false);}}}>Guardar cambios de comanda</button>
+                      <CartRows items={editItems} notes setItems={setEditItems}/><button className="btn primary" disabled={savingEdit||!editItems.length} onClick={async()=>{if(cloudConfigured&&!hasSpecial('sales_edit')){setEditPending({id:current.id,items:structuredClone(editItems),version:editVersion});return;}setSavingEdit(true);try{const result=await editOrder(current.id,editItems,editVersion);if(result===false)throw Error('No se confirmó el guardado');setEdit(false);setMsg('Cambios de comanda guardados.');}catch(e){setMsg(e.message);}finally{setSavingEdit(false);}}}>Guardar cambios de comanda</button>
                     </div>
                   )}
                 </>
@@ -351,9 +341,10 @@ export default function Sales() {
             </div>
           )}
 
-          {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
-          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="La anulación requiere que el dueño introduzca nuevamente su contraseña." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
-            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por el dueño');
+          {editPending&&<Autorizacion accion="modificación de comanda" detalle="Autoriza únicamente los cambios de esta comanda." onCancel={()=>setEditPending(null)} onAuthorize={async(email,password)=>{await editWithManager(email,password,editPending.id,editPending.items,editPending.version);setEditPending(null);setEdit(false);setMsg('Cambios de comanda autorizados y guardados.');}}/>}
+           {discountPending&&<Autorizacion accion="descuento de venta" detalle={'Autorizar '+discountPending.percent+'% de descuento para este pedido.'} onCancel={()=>setDiscountPending(null)} onAuthorize={async(email,password)=>{await discountWithManager(email,password,discountPending.id,discountPending.percent,discountPending.version);setDiscountPending(null);setMsg('Descuento autorizado.');}}/>}
+          {cancelPending && <Autorizacion accion="anulación de pedido" detalle="Introduce el correo y contraseña de una cuenta con permiso de anulación." onCancel={() => setCancelPending(null)} onAuthorize={async (email,password) => {
+            if (cloudConfigured) await cancelWithManager(email,password,cancelPending,'Anulación autorizada por cuenta habilitada');
             else { if (!await authorize(email,password,'anular pedido',{orderId:cancelPending})) throw Error('Credenciales inválidas'); await cancelOrder(cancelPending,'Anulación autorizada'); }
             setCancelPending(null);setMsg('Pedido anulado con autorización.');
           }} />}
