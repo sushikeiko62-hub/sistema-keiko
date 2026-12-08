@@ -87,8 +87,9 @@ BEGIN
    ELSIF p_data->>'mode'='salary' THEN
     salary:=(p_data->>'salaryCents')::numeric;scheduled:=(p_data->>'scheduledDays')::int;
     IF salary IS NULL OR salary<>trunc(salary) OR salary NOT BETWEEN 1 AND 9000000000000 OR scheduled IS NULL OR scheduled NOT BETWEEN 1 AND 7 THEN RAISE EXCEPTION 'Salario o días inválidos'; END IF;
-    raw_amount:=salary;salary:=keiko_private.round_bs_cents(salary);IF salary<=0 THEN RAISE EXCEPTION 'Salario redondeado inválido';END IF;
-    e:=e||jsonb_build_object('originalSalaryCents',raw_amount,'payMode','salary','salaryCents',salary,'salaryBs',salary/100,'payPeriodDays',7,'payScheduledDays',scheduled,'payCurrency','VES');
+    cur:=coalesce(p_data->>'currency','VES');IF cur NOT IN ('USD','VES') THEN RAISE EXCEPTION 'Moneda de salario inválida';END IF;
+    raw_amount:=salary;IF cur='VES' THEN salary:=keiko_private.round_bs_cents(salary);END IF;IF salary<=0 THEN RAISE EXCEPTION 'Salario redondeado inválido';END IF;
+    e:=e||jsonb_build_object('originalSalaryCents',raw_amount,'payMode','salary','salaryCents',salary,'salaryBs',CASE WHEN cur='VES' THEN salary/100 ELSE 0 END,'payPeriodDays',7,'payScheduledDays',scheduled,'payCurrency',cur);
    ELSE RAISE EXCEPTION 'Modalidad inválida'; END IF;
    st:=jsonb_set(st,'{employees}',(SELECT jsonb_agg(CASE WHEN x->>'id'=v_id THEN e ELSE x END ORDER BY ord) FROM jsonb_array_elements(st->'employees') WITH ORDINALITY a(x,ord)),true);
   ELSE
@@ -107,6 +108,10 @@ BEGIN
     SELECT coalesce(jsonb_agg(x->>'id'),'[]'),coalesce(sum((x->>'totalUsd')::numeric),0) INTO purchase_ids,consumption FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]')) x WHERE x->>'employeeId'=v_id AND x->>'status'='pending';
     rate:=keiko_private.round_bs((st#>>'{settings,bsPerUsd}')::numeric);
     IF jsonb_array_length(purchase_ids)>0 AND (rate IS NULL OR rate<=0 OR st#>>'{settings,bcvRateMeta,moneda}' IS DISTINCT FROM 'EUR' OR coalesce(st#>>'{settings,bcvRateMeta,consultadoEn}','')='') THEN RAISE EXCEPTION 'Tasa euro BCV no verificada'; END IF;
+    IF e->>'payCurrency'='USD' THEN
+     IF rate IS NULL OR rate<=0 OR st#>>'{settings,bcvRateMeta,moneda}' IS DISTINCT FROM 'EUR' OR coalesce(st#>>'{settings,bcvRateMeta,consultadoEn}','')='' OR ((st#>>'{settings,bcvRateMeta,consultadoEn}')::timestamptz AT TIME ZONE 'America/Caracas')::date IS DISTINCT FROM (now() AT TIME ZONE 'America/Caracas')::date THEN RAISE EXCEPTION 'Actualiza la tasa euro BCV del día de pago';END IF;
+     salary:=keiko_private.round_bs_cents(salary*rate);
+    END IF;
     consumption:=round(consumption*coalesce(rate,0)*100);
     SELECT coalesce(sum((x->>'balance')::numeric),0) INTO pending FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) x WHERE x->>'employeeId'=v_id AND x->>'currency'='VES' AND (x->>'balance')::numeric>0;
     deduction:=round(salary*absent/scheduled);raw_net:=salary-deduction-consumption-advance_amt;net:=keiko_private.round_bs_cents(raw_net);
@@ -121,7 +126,7 @@ BEGIN
     END LOOP;
     st:=jsonb_set(st,'{employeeAdvances}',updated_advances,true);
     st:=jsonb_set(st,'{employeePurchases}',coalesce((SELECT jsonb_agg(CASE WHEN purchase_ids ? (x->>'id') THEN x||'{"status":"deducted"}'::jsonb ELSE x END ORDER BY ord) FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]')) WITH ORDINALITY a(x,ord)),'[]'),true);
-    rec:=jsonb_build_object('id',id,'employeeId',v_id,'branchId',b,'cashBranchId',b,'period',period,'at',ts,'by',u::text,'salaryBs',salary/100,'netBs',net/100,'originalNetBs',raw_net/100,'roundingAdjustmentBs',(net-raw_net)/100,'deductionBs',(salary-raw_net)/100,'absenceDeductionBs',deduction/100,'consumptionDeductionBs',consumption/100,'advanceDeductionBs',advance_amt/100,'absentDays',absent,'scheduledDays',scheduled,'absenceReason',reason,'purchaseIds',purchase_ids,'advanceIds',advance_ids,'rate',rate,'method',method);
+    rec:=jsonb_build_object('id',id,'employeeId',v_id,'branchId',b,'cashBranchId',b,'period',period,'at',ts,'by',u::text,'baseSalaryCents',e->'salaryCents','baseSalaryCurrency',coalesce(e->>'payCurrency','VES'),'salaryBs',salary/100,'netBs',net/100,'originalNetBs',raw_net/100,'roundingAdjustmentBs',(net-raw_net)/100,'deductionBs',(salary-raw_net)/100,'absenceDeductionBs',deduction/100,'consumptionDeductionBs',consumption/100,'advanceDeductionBs',advance_amt/100,'absentDays',absent,'scheduledDays',scheduled,'absenceReason',reason,'purchaseIds',purchase_ids,'advanceIds',advance_ids,'rate',rate,'method',method);
     st:=jsonb_set(st,'{payroll}',jsonb_build_array(rec)||coalesce(st->'payroll','[]'),true);
    END IF;
   END IF;
