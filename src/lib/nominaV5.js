@@ -38,7 +38,7 @@ export function vistaNominaSemanal(state,employeeId,{absentDays=0,advanceCents=0
  const consumption=Math.round(purchases.reduce((n,p)=>n+Number(p.totalUsd||0)*rate,0)*100);
  const advances=(state.employeeAdvances||[]).filter(a=>a.employeeId===employeeId&&a.currency==='VES'&&a.balance>0);
  const pending=advances.reduce((n,a)=>n+a.balance,0);check(Number.isSafeInteger(advanceCents)&&advanceCents>=0&&advanceCents<=pending,'Adelanto a descontar inválido');
- if(emp.payCurrency==='USD')check(rate>0&&state.settings.bcvRateMeta?.moneda==='EUR'&&fechaCaracas(state.settings.bcvRateMeta?.consultadoEn)===paymentDate,'Actualiza la tasa euro BCV del día de pago');
+ if(emp.payCurrency==='USD')check(rate>0&&state.settings.bcvRateMeta?.moneda==='EUR'&&!!state.settings.bcvRateMeta?.consultadoEn&&fechaCaracas(state.settings.bcvRateMeta.consultadoEn)===paymentDate,'Actualiza la tasa euro BCV del día de pago');
  const salaryInBs=emp.payCurrency==='USD'?redondearCentimosBs(Number(emp.salaryCents)*rate):emp.salaryCents;
  const calc=calcularNominaEmpleado({...emp,payCurrency:'VES',salaryCents:salaryInBs},{consumos:consumption,adelantos:advanceCents,diasFaltados:absentDays});const neto=redondearCentimosBs(calc.neto);
  return {...calc,baseSalaryCents:emp.salaryCents,baseSalaryCurrency:emp.payCurrency||'VES',originalNeto:calc.neto,neto,roundingAdjustment:neto-calc.neto,pendingAdvances:pending,purchaseIds:purchases.map(p=>p.id),rate:rate||null};
