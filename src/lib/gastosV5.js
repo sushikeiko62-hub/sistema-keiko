@@ -32,14 +32,24 @@ export function crearGasto(state,input,actor,{id,at,paymentId}){
  const paymentBranch=input.cashBranchId??input.branchId??null;
  record.payments=[];
  if(record.paid){check(typeof paymentId==='string'&&paymentId.length>0,'Falta identificador de pago');cashOut(next,record,actor,record.paid,record.method,at,paymentId,paymentBranch);record.payments.push({id:paymentId,amount:record.paid,method:record.method,at,by:actor.id,cashBranchId:cashCurrency(record.method)?paymentBranch:null});}
- if(input.inventoryReceipt){
-  const {ingredientId,quantity}=input.inventoryReceipt;
-  const ingredient=(next.ingredients||[]).find(i=>i.id===ingredientId);
-  check(ingredient&&Number.isFinite(quantity)&&quantity>0&&quantity<=1e8,'Entrada de inventario inválida');
+ const receipts=input.inventoryReceipts??(input.inventoryReceipt?[input.inventoryReceipt]:[]);
+ check(Array.isArray(receipts)&&receipts.length<=50,'Entradas inválidas');
+ if(receipts.length)check(['supplier','purchase'].includes(input.type),'Usa compras o proveedores');
+ let sum=0;const saved=[];
+ for(const [n,row] of receipts.entries()){
+  const quantity=Number(row.quantity);
+  check(Number.isFinite(quantity)&&quantity>0&&quantity<=1e8&&Number(quantity.toFixed(4))===quantity,'Entrada de inventario inválida');
+  const cost=row.costCents;
+  if(input.inventoryReceipts)check(Number.isSafeInteger(cost)&&cost>=0,'Costo de ingrediente inválido');sum+=Number(cost||0);
+  let ingredient=(next.ingredients||[]).find(i=>i.id===row.ingredientId);
+  if(!row.ingredientId){const name=String(row.name||'').trim();check(name.length>=2&&name.length<=120&&['g','kg','unidad','ml','l'].includes(row.unit),'Ingrediente nuevo inválido');next.ingredients??=[];check(!next.ingredients.some(i=>i.name.trim().toLowerCase()===name.toLowerCase()),'Ingrediente ya existe');ingredient={id:'ingredient-'+id+'-'+n,name,unit:row.unit,stock:0,min:0,unitCostUsd:0};next.ingredients.push(ingredient);}
+  check(ingredient&&!saved.some(x=>x.ingredientId===ingredient.id),'Ingrediente inválido o repetido');
   check(Number.isFinite(Number(ingredient.stock||0)),'Stock inválido');
   ingredient.stock=Number((Number(ingredient.stock||0)+quantity).toFixed(4));
-  next.stockMovements??=[];next.stockMovements.unshift({id:'expense-stock-'+id,ingredientId,qty:quantity,type:'entrada',reason:'Compra '+id,expenseId:id,branchId:record.branchId,at,by:actor.id});
+  next.stockMovements??=[];next.stockMovements.unshift({id:'expense-stock-'+id+'-'+n,ingredientId:ingredient.id,qty:quantity,type:'entrada',reason:'Compra '+id,expenseId:id,branchId:null,at,by:actor.id});
+  saved.push({ingredientId:ingredient.id,quantity,costCents:cost??null});
  }
+ check(sum<=input.total,'Los costos superan el total de la compra');if(saved.length)record.inventoryReceipts=saved;if(input.inventoryReceipt)record.inventoryReceipt=input.inventoryReceipt;
  next.expenses.push(record);return next;
 }
 export function pagarGasto(state,{expenseId,amount,method,id,at,cashBranchId},actor){

@@ -3,7 +3,7 @@ import {redondearBs} from '../lib/redondeoBs';
  * Apertura de turno, métodos de cobro, gastos y cierre de caja.
  * Solo la cajera y el dueño manejan esta sección.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { CircleDollarSign, CreditCard, Users, Wallet } from 'lucide-react';
 import { money, moneyBs, orderTotal, paymentOptions, uid, useApp } from '../store';
 import { Heading, Stat } from '../componentes/Comunes';
@@ -11,8 +11,10 @@ import { Heading, Stat } from '../componentes/Comunes';
 export default function Cash() {
   const { db, user, update, activeSession, cloudConfigured, operate } = useApp();
   const [notice,setNotice] = useState('');
-  const [openBs, setOpenBs] = useState('0');
-  const [openUsd, setOpenUsd] = useState('0');
+  const lastClosed=db.sessions.filter(s=>s.closedAt&&(s.branchId||'central')===db.settings.activeBranchId).sort((a,b)=>b.closedAt.localeCompare(a.closedAt))[0];
+  const [openBs, setOpenBs] = useState(String(lastClosed?.countedBs??0));
+  const [openUsd, setOpenUsd] = useState(String(lastClosed?.countedUsd??0));
+  useEffect(()=>{if(!activeSession){setOpenBs(String(lastClosed?.countedBs??0));setOpenUsd(String(lastClosed?.countedUsd??0));}},[activeSession?.id,lastClosed?.id,db.settings.activeBranchId]);
   const [countBs, setCountBs] = useState('');
   const [countUsd, setCountUsd] = useState('');
   const [type, setType] = useState('out');
@@ -57,7 +59,7 @@ export default function Cash() {
       {!activeSession ? (
         <section className="panel narrow">
           <h2>Abrir caja</h2>
-          <p className="muted-text">Registra el fondo inicial para comenzar a cobrar.</p>
+          <p className="muted-text">{lastClosed?'Fondo sugerido según el último cierre de esta sucursal. Confirma el efectivo físico antes de abrir.':'Registra el fondo inicial para comenzar a cobrar.'}</p>
           <label>
             Efectivo inicial en bolívares
             <input type="number" min="0" value={openBs} onChange={e => setOpenBs(e.target.value)} />
@@ -140,6 +142,7 @@ export default function Cash() {
             </section>
           </div>
 
+          <section className="panel"><h2>Salidas de efectivo del turno</h2>{['Bs','USD'].map(c=><div className="list-line" key={c}><span>Total salidas {c}</span><strong>{c==='Bs'?moneyBs((activeSession.movements||[]).filter(m=>m.type==='out'&&m.currency===c).reduce((n,m)=>n+Number(m.amount||0),0)):money((activeSession.movements||[]).filter(m=>m.type==='out'&&m.currency===c).reduce((n,m)=>n+Number(m.amount||0),0))}</strong></div>)}{(activeSession.movements||[]).filter(m=>m.type==='out').map(m=><div className="list-line" key={m.id}><div><strong>{m.reason||'Salida'}</strong><small>{new Date(m.date||m.at).toLocaleString('es-VE')} · {db.users.find(u=>u.id===m.by)?.name||m.by||'Sin responsable registrado'}</small></div><strong>{m.currency==='Bs'?moneyBs(m.amount):money(m.amount)}</strong></div>)}<p className="help">Los pagos no efectivos no se descuentan de la caja física. El vuelto se registra por separado en la venta.</p></section>
           <section className="panel narrow">
             <h2>Cierre de caja</h2>
             <p className="muted-text">Cuenta el efectivo real en cada moneda. Si existe una diferencia, el cierre se bloqueará hasta que se revise y concilie; no registres movimientos ficticios para cuadrarlo.</p>

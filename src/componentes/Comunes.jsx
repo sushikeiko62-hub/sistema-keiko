@@ -81,7 +81,7 @@ export function addItem(items, p) {
     const old = items.find(i => i.productId === p.id);
     return old ? items.map(i => i.productId === p.id ? { ...i, qty: i.qty + 1 } : i) : [...items, { productId: p.id, name: p.name, qty: 1, price: p.price }];
 }
-export function CartRows({ items, setItems }) {
+export function CartRows({ items, setItems, notes=false, remote=false }) {
     return <>
     {items.map(i => <div className="cart-line" key={i.productId}>
       <div>
@@ -91,6 +91,7 @@ export function CartRows({ items, setItems }) {
         <small>
           {money(i.price)} c/u
         </small>
+        {notes&&<label>Nota para {i.name}{remote?<textarea key={i.productId+'-'+(i.note||'')} defaultValue={i.note||''} maxLength={300} onBlur={e=>{if(e.target.value!==(i.note||''))setItems(items.map(x=>x.productId===i.productId?{...x,note:e.target.value}:x));}}/>:<textarea value={i.note||''} maxLength={300} onChange={e=>setItems(items.map(x=>x.productId===i.productId?{...x,note:e.target.value}:x))}/>}</label>}
       </div>
       <div className="qty-controls">
         <button onClick={() => setItems(items.map(x => x.productId === i.productId ? { ...x, qty: x.qty - 1 } : x).filter(x => x.qty > 0))}>

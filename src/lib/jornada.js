@@ -19,9 +19,9 @@ export function jornadaVigente(u,branches,jornada){
 }
 // Solo la operación presencial necesita sede de jornada.
 export const PANELES_SEDE=['ventas','caja','mesas','cocina','delivery','mis-delivery','consumos'];
-export const PANELES_CENTRALES=['principal','menu','sucursal','recetas','empleados','nomina','vales','reportes','divisas','usuarios','configuraciones','gastos','cuentas-por-pagar','sucursales','respaldos','tecnico'];
+export const PANELES_CENTRALES=['principal','comandas','menu','sucursal','recetas','empleados','nomina','vales','reportes','divisas','usuarios','configuraciones','gastos','cuentas-por-pagar','sucursales','respaldos','tecnico'];
 export const administracionGlobal=(u,j)=>esAdministrador(u)&&j?.mode==='admin';
-export const accionesCentrales=['stock_move','new_ingredient','stock_close','employee_register','employee_set_active'];
+export const accionesCentrales=['stock_move','new_ingredient','stock_close','employee_register','employee_set_active','employee_link_driver'];
 export function permiteOperacionJornada(u,j,action,branchId){
  if(!j)return false;
  if(accionesCentrales.includes(action))return branchId==null||branchId===j.branchId;

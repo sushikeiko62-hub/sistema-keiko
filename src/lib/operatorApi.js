@@ -4,7 +4,7 @@ import { supabase, supabaseUrl, supabasePublishableKey } from './supabase';
 
 export async function executeOperation(action, data = {}, requestId = crypto.randomUUID(), client = supabase) {
   if (!client) throw Error('Supabase no configurado.');
-  const rpcName = ['employee_register','employee_set_active','attendance_mark','employee_purchase','payroll_run','payroll_run_v5'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
+  const rpcName = ['employee_register','employee_set_active','employee_link_driver','attendance_mark','employee_purchase','payroll_run','payroll_run_v5'].includes(action) ? 'keiko_employee_operate' : 'keiko_operate';
   const { data: result, error } = await client.rpc(rpcName, {
     p_action: action, p_data: data, p_request_id: requestId
   });
@@ -18,7 +18,7 @@ export async function executeOperation(action, data = {}, requestId = crypto.ran
 export async function executeWithManager(email, password, action, data = {}) {
   if (!supabaseUrl || !supabasePublishableKey) throw Error('Nube no configurada');
   const isolated = createClient(supabaseUrl, supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey:'keiko-auth-approval-'+crypto.randomUUID() }
   });
   try {
     const { data: auth, error } = await isolated.auth.signInWithPassword({ email: email.trim(), password });
@@ -31,6 +31,6 @@ export async function executeWithManager(email, password, action, data = {}) {
     }
     return await executeOperation(action, data, crypto.randomUUID(), isolated);
   } finally {
-    await isolated.auth.signOut().catch(() => {});
+    await isolated.auth.signOut({scope:'local'}).catch(() => {});
   }
 }

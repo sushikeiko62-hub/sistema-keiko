@@ -23,6 +23,9 @@ try{
  await page.getByRole('button',{name:'Confirmar abono'}).click();await page.getByText('Abono registrado.',{exact:true}).waitFor();
  let data=await page.evaluate(()=>JSON.parse(localStorage.getItem('sushi-keiko-prototype-v3')));
  assert.equal(data.expenses[0].balance,3000);
+ await page.goto(base+'/comandas');await page.getByRole('heading',{name:'Historial de comandas',exact:true}).waitFor();await page.getByLabel('Estado',{exact:true}).selectOption('delivered');await page.getByRole('button',{name:'Ver detalle',exact:true}).first().click();await page.getByRole('button',{name:'Reimprimir comanda',exact:true}).waitFor();
+ await page.goto(base+'/divisas');await page.getByRole('button',{name:'Operación por bolívares',exact:true}).click();await page.getByLabel('Monto en bolívares').fill('100000');await page.getByLabel('Tasa efectiva Bs por 1 USD').fill('500');await page.getByText('Divisas calculadas:',{exact:false}).waitFor();assert.match(await page.getByText('Divisas calculadas:',{exact:false}).innerText(),/200\.00/);
+ await page.goto(base+'/gastos');await page.getByRole('button',{name:'Agregar producto a la compra',exact:true}).click();await page.getByRole('button',{name:'Agregar producto a la compra',exact:true}).click();assert.equal(await page.getByLabel('Nombre nuevo',{exact:true}).count(),2);
  await page.goto(base+'/empleados');await page.getByRole('heading',{name:'Personal y asistencia',exact:true}).waitFor();await page.getByRole('heading',{name:'Asistencia semanal',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Nómina semanal y vales',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Historial de nómina',exact:true}).count(),0);
  await page.goto(base+'/nomina');await page.getByRole('heading',{name:'Nómina semanal',exact:true}).waitFor();
  await page.getByLabel('Empleado',{exact:true}).selectOption({label:'Empleado QA'});

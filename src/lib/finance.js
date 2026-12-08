@@ -19,3 +19,21 @@ export function validarDivisas({kind,usd,rate,person},balance){
   return {ok:false,reason:'Saldo insuficiente',bs,usd:amountUsd,rate:r};
  return {ok:true,bs,usd:amountUsd,rate:r};
 }
+
+/** Resultado estimado realizado: FIFO por sucursal, solo USD adquiridos en operaciones registradas.
+ * Los dólares de ventas del restaurante u otros orígenes carecen de costo FX: no inventarlo.
+ */
+export function resultadoDivisas(trades=[]){
+ const lots=new Map(),rows=[];let profitBs=0,lossBs=0,profitUsd=0,lossUsd=0,unmatchedUsd=0;
+ for(const t of [...trades].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))||String(a.id||'').localeCompare(String(b.id||'')))){
+  const usd=Number(t.usd),bs=Number(t.bs),key=t.branchId||'central';if(!(usd>0&&bs>0&&Number.isFinite(usd)&&Number.isFinite(bs)))continue;
+  const queue=lots.get(key)||[];lots.set(key,queue);
+  if(t.kind==='buy'){queue.push({remaining:usd,cost:bs/usd});continue;}
+  if(t.kind!=='sell')continue;
+  let remaining=usd,cost=0;while(remaining>1e-8&&queue.length){const lot=queue[0],take=Math.min(remaining,lot.remaining);remaining-=take;lot.remaining-=take;cost+=take*lot.cost;if(lot.remaining<1e-8)queue.shift();}
+  const matched=Math.max(0,usd-remaining),resultBs=matched*bs/usd-cost,rate=Number(t.bsPerUsd)||bs/usd,resultUsd=resultBs/rate;
+  if(resultBs>0){profitBs+=resultBs;profitUsd+=resultUsd;}else{lossBs-=resultBs;lossUsd-=resultUsd;}
+  unmatchedUsd+=Math.max(0,remaining);rows.push({id:t.id,matchedUsd:matched,unmatchedUsd:Math.max(0,remaining),resultBs,resultUsd});
+ }
+ return {profitBs,lossBs,profitUsd,lossUsd,unmatchedUsd,rows};
+}

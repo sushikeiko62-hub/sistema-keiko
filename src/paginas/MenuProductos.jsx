@@ -157,7 +157,7 @@ export default function MenuManager() {
             </div>
             <div className="product-details">
               <strong>{p.name}</strong>
-              <small>{p.description}</small>
+              <details><summary>Ver información del producto</summary><p style={{whiteSpace:'pre-wrap'}}>{p.description||'Sin descripción'}</p><p>Categoría: {p.category}</p><p>Precio: {money(p.price)}</p>{(p.recipe||[]).map((r,n)=>{const i=db.ingredients.find(i=>i.id===r.ingredientId);return <div key={n}>{i?.name||'Ingrediente'} · {r.quantity} {i?.unit}</div>})}</details>
               <div className="product-bottom">
                 <b>{money(p.price)}</b>
                 <button className="btn muted" onClick={() => setForm(structuredClone(p))}>Editar</button>

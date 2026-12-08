@@ -76,7 +76,7 @@ export async function confirmManagerPassword(email, password) {
   if (!supabase || !email || !password) return false;
   // Cliente efímero: verificar una segunda contraseña NUNCA reemplaza la sesión del cajero.
   const isolated = createClient(supabaseUrl, supabasePublishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey:'keiko-auth-approval-'+crypto.randomUUID() }
   });
   try {
     const { data, error } = await isolated.auth.signInWithPassword({ email: email.trim(), password });
@@ -85,7 +85,7 @@ export async function confirmManagerPassword(email, password) {
       .select('role,active').eq('id', data.user.id).maybeSingle();
     return !profileError && Boolean(manager?.active) && manager.role === 'owner';
   } finally {
-    await isolated.auth.signOut().catch(() => {});
+    await isolated.auth.signOut({scope:'local'}).catch(() => {});
   }
 }
 

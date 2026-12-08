@@ -16,6 +16,7 @@ import Cash from '../paginas/Caja';
 import MenuManager from '../paginas/MenuProductos';
 import Tables from '../paginas/MesasQR';
 import Kitchen from '../paginas/Cocina';
+import Comandas from '../paginas/Comandas';
 import DeliveryAdmin from '../paginas/Delivery';
 import Branch from '../paginas/Sucursal';
 import UsersPage from '../paginas/Usuarios';
@@ -42,6 +43,7 @@ const nav = [
   { id: 'menu', label: 'Menú', icon: BookOpen },
   { id: 'mesas', label: 'Mesas y QR', icon: QrCode },
   { id: 'cocina', label: 'Cocina', icon: ChefHat },
+  { id: 'comandas', label: 'Historial de comandas', icon: ClipboardCheck },
   { id: 'mis-delivery', label: 'Mis pedidos asignados', icon: Truck },
   { id: 'delivery', label: 'Delivery', icon: Truck },
   { id: 'sucursal', label: 'Inventario', icon: Package },
@@ -232,6 +234,7 @@ export default function Shell() {
             <Route path="/menu" element={<MenuManager />} />
             <Route path="/mesas" element={<Tables />} />
             <Route path="/cocina" element={<Kitchen />} />
+            <Route path="/comandas" element={<Comandas />} />
             <Route path="/mis-delivery" element={<MisDelivery />} />
             <Route path="/delivery" element={<DeliveryAdmin />} />
             <Route path="/sucursal" element={<Branch />} />
