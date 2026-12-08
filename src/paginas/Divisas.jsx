@@ -1,7 +1,7 @@
 /** Compra y venta de dólares: solo operaciones liquidadas en caja, sin préstamos. */
 import {redondearBs} from '../lib/redondeoBs';
 import {useRef,useState} from 'react';
-import {balanceTurno,validarDivisas} from '../lib/finance';
+import {balanceTurno,validarDivisas,resultadoDivisas} from '../lib/finance';
 import {Heading,Empty} from '../componentes/Comunes';
 import {moneyBs,money,useApp} from '../store';
 import {supabase} from '../lib/supabase';
@@ -21,6 +21,7 @@ export default function Divisas(){
  const cashRows=cloudConfigured?(db.fxCash||[]):db.sessions.filter(s=>!s.closedAt).map(s=>({sessionId:s.id,branchId:s.branchId,...balanceTurno(s,db.orders,s.branchId)}));
  const cash=cashRows.find(s=>s.branchId===branchId);
  const activeSession=cash?{id:cash.sessionId}:null;
+ const fxResult=resultadoDivisas(db.fxTrades||[]);
  const available=cash?{bs:Number(cash.bs),usd:Number(cash.usd)}:{bs:0,usd:0};
  const validation=validarDivisas({kind,usd:derivedUsd,rate,person},available);
  const amountUsd=Number(derivedUsd),effectiveRate=Number(rate),amountBs=validation.bs||0;
@@ -64,6 +65,7 @@ export default function Divisas(){
   {message&&<p className="feedback" role="status">{message}</p>}
   {latest&&<p className="help">Última operación: {latest.kind==='buy'?'Compra':'Venta'} · {money(latest.usd)} · {moneyBs(latest.bs)}.</p>}
  </section>
+ <section className="panel"><h2>Ganancias y pérdidas estimadas</h2><p className="help">Se comparan ventas con las primeras compras de dólares registradas en la misma sede (FIFO). Los USD sin costo de compra registrado no generan una ganancia ficticia.</p><div className="list-line"><span>Ganancia</span><strong>{moneyBs(fxResult.profitBs)} · {money(fxResult.profitUsd)}</strong></div><div className="list-line"><span>Pérdida</span><strong>{moneyBs(fxResult.lossBs)} · {money(fxResult.lossUsd)}</strong></div><div className="list-line"><span>USD vendidos sin costo identificado</span><strong>{money(fxResult.unmatchedUsd)}</strong></div></section>
  <section className="panel"><h2>Historial de operaciones {global?'consolidado':''}</h2>
   {(db.fxTrades||[]).length ? (db.fxTrades||[]).map(t=><div className="list-line" key={t.id}><div><strong>{t.kind==='buy'?'Compra':'Venta'} · {money(t.usd)}</strong><small>{t.person} · {new Date(t.at).toLocaleString('es-VE')} · {t.branchId}</small></div><strong>{moneyBs(t.bs)}</strong></div>) : <Empty text="Todavía no hay operaciones visibles para este usuario."/>}
  </section>
