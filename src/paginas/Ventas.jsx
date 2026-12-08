@@ -11,7 +11,7 @@ import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/ta
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
 import {calcularVuelto} from '../lib/vuelto';
-import { ordenesMesaPendientes, detectarNuevosPedidosMesa, sonarAvisoPedido } from '../lib/avisosMesa';
+import { ordenesMesaPendientes, detectarNuevosPedidosMesa, avisadorMesa } from '../lib/avisosMesa';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
@@ -33,10 +33,8 @@ export default function Sales() {
   const [discountPending,setDiscountPending]=useState(null);
   const [category, setCategory] = useState('Todos');
   const [payments, setPayments] = useState([{ id: uid(), method: 'Pago móvil', amountEntered: '' }]);
-  const [sonidoMesaActivo,setSonidoMesaActivo] = useState(false);
   const [errorSonidoMesa,setErrorSonidoMesa] = useState('');
   const [alertasMesa,setAlertasMesa] = useState([]);
-  const audioMesaRef = useRef(null);
   const vistosMesaRef = useRef(new Set());
 
   const rate = Number(db.settings.bsPerUsd || 1);
@@ -59,20 +57,11 @@ export default function Sales() {
     nuevas.forEach(o => vistosMesaRef.current.add(o.id));
     if (!nuevas.length) return;
     setAlertasMesa(prev => [...new Set([...prev, ...nuevas.map(o=>o.id)])]);
-    if (sonidoMesaActivo) sonarAvisoPedido(audioMesaRef.current);
-  }, [db.orders,branchId,sonidoMesaActivo]);
+  }, [db.orders,branchId]);
 
-  const activarSonidoMesa = async () => {
-    try {
-      const Constructor = window.AudioContext || window.webkitAudioContext;
-      if (!Constructor) throw Error('Este navegador no permite alertas sonoras.');
-      const contexto = audioMesaRef.current || new Constructor();
-      audioMesaRef.current = contexto;
-      await contexto.resume();
-      sonarAvisoPedido(contexto); // Prueba audible al activarlo.
-      setSonidoMesaActivo(true);
-      setErrorSonidoMesa('');
-    } catch(e) { setSonidoMesaActivo(false); setErrorSonidoMesa('No fue posible activar el sonido: '+e.message); }
+  const probarSonidoMesa = async () => {
+    const ok = await avisadorMesa.probar();
+    setErrorSonidoMesa(ok ? '' : 'El navegador no permite reproducir audio. Revisa el volumen y los permisos de sonido.');
   };
 
   useEffect(() => {
@@ -144,9 +133,8 @@ export default function Sales() {
           <strong>Pedidos por QR de mesa: {mesasPendientes.length} pendientes</strong>
           {alertasMesa.some(id=>mesasPendientes.some(o=>o.id===id)) && <span className="badge badge-pending" role="status">Nuevas comandas</span>}
         </div>
-        <button className="btn muted" type="button" onClick={activarSonidoMesa}>
-          {sonidoMesaActivo ? 'Probar sonido de pedidos' : 'Activar sonido de pedidos'}
-        </button>
+        <span className="badge badge-approved">Sonido siempre habilitado</span>
+        <button className="btn muted" type="button" onClick={probarSonidoMesa}>Probar sonido de pedidos</button>
         {errorSonidoMesa && <p className="help" role="status">{errorSonidoMesa}</p>}
         {mesasPendientes.length > 0 && <div className="mesa-alert-orders" role="status" aria-live="polite">
           {mesasPendientes.map(o=><button key={o.id} type="button" className={'mesa-alert-order '+(alertasMesa.includes(o.id)?'new':'')} onClick={()=>{
