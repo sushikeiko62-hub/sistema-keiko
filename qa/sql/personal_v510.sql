@@ -27,9 +27,9 @@ BEGIN
  SELECT result INTO v_receipt FROM keiko_private.operation_receipts WHERE request_id=p_request_id AND actor_id=u AND action=p_action;
  IF FOUND THEN RETURN v_receipt; END IF;
  IF EXISTS(SELECT 1 FROM keiko_private.operation_receipts WHERE request_id=p_request_id) THEN RAISE EXCEPTION 'Identificador duplicado'; END IF;
- IF p_action IN ('employee_register','attendance_mark','employee_set_active') THEN
+ IF p_action IN ('employee_register','attendance_mark','employee_set_active','employee_link_driver') THEN
    IF prof.role<>'owner' AND keiko_private.jornada_actual(u) IS NULL AND keiko_private.jornada_sede(u) IS NULL THEN RAISE EXCEPTION 'Confirma tu jornada' USING ERRCODE='42501'; END IF;
-   branch:=CASE WHEN p_action IN ('employee_register','employee_set_active') OR keiko_private.jornada_actual(u)->>'mode'='admin' THEN NULL ELSE keiko_private.jornada_sede(u) END;
+   branch:=CASE WHEN p_action IN ('employee_register','employee_set_active','employee_link_driver') OR keiko_private.jornada_actual(u)->>'mode'='admin' THEN NULL ELSE keiko_private.jornada_sede(u) END;
  ELSE
  branch:=CASE WHEN prof.role='owner' THEN coalesce(nullif(p_data->>'branchId',''),st #>> '{settings,activeBranchId}','central') ELSE keiko_private.jornada_sede(u) END;
  IF prof.role<>'owner' AND (branch IS NULL OR branch IS DISTINCT FROM p_data->>'branchId') THEN RAISE EXCEPTION 'Confirma la sede de tu jornada' USING ERRCODE='42501'; END IF;
@@ -53,13 +53,20 @@ BEGIN
    END IF;
    st:=jsonb_set(st,'{employees}',coalesce(st->'employees','[]'::jsonb)||jsonb_build_array(v_out),true);
 
+ ELSIF p_action='employee_link_driver' THEN
+   IF prof.role<>'owner' THEN RAISE EXCEPTION 'Solo el dueño vincula repartidores' USING ERRCODE='42501';END IF;
+   v_id:=p_data->>'employeeId';v_driver_profile:=p_data->>'driverProfileId';
+   SELECT e INTO v_employee FROM jsonb_array_elements(coalesce(st->'employees','[]')) e WHERE e->>'id'=v_id AND e->>'active'='true' AND e->>'payMode'='delivery';
+   IF v_employee IS NULL OR (v_employee->>'driverProfileId' IS NOT NULL AND v_employee->>'driverProfileId'<>v_driver_profile) OR NOT EXISTS(SELECT 1 FROM public.profiles pr WHERE pr.id::text=v_driver_profile AND pr.active AND pr.role='delivery') OR EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employees','[]')) e WHERE e->>'id'<>v_id AND (e->>'driverProfileId'=v_driver_profile OR e->>'id'=v_driver_profile)) THEN RAISE EXCEPTION 'Vinculación de repartidor inválida o duplicada';END IF;
+   v_out:=v_employee||jsonb_build_object('driverProfileId',v_driver_profile,'driverLinkedAt',v_now,'driverLinkedBy',u::text);
+   st:=jsonb_set(st,'{employees}',(SELECT jsonb_agg(CASE WHEN e->>'id'=v_id THEN v_out ELSE e END ORDER BY ord) FROM jsonb_array_elements(st->'employees') WITH ORDINALITY AS q(e,ord)),true);
  ELSIF p_action='employee_set_active' THEN
    IF prof.role<>'owner' THEN RAISE EXCEPTION 'Solo el dueño puede retirar o reactivar empleados' USING ERRCODE='42501'; END IF;
    v_id:=p_data->>'employeeId';
    IF jsonb_typeof(p_data->'active') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Estado inválido'; END IF;
    SELECT e INTO v_employee FROM jsonb_array_elements(coalesce(st->'employees','[]'::jsonb)) e WHERE e->>'id'=v_id LIMIT 1;
    IF v_employee IS NULL THEN RAISE EXCEPTION 'Empleado inexistente'; END IF;
-   IF p_data->>'active'='false' AND (EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) a WHERE a->>'employeeId'=v_id AND coalesce((a->>'balance')::numeric,0)>0) OR EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]')) a WHERE a->>'employeeId'=v_id AND a->>'status'='pending')) THEN RAISE EXCEPTION 'Liquida los vales y consumos pendientes antes de retirar al empleado'; END IF;
+   IF p_data->>'active'='false' AND (EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) a WHERE (a->>'employeeId'=v_id OR a->>'employeeId'=v_employee->>'driverProfileId') AND coalesce((a->>'balance')::numeric,0)>0) OR EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employeePurchases','[]')) a WHERE a->>'employeeId'=v_id AND a->>'status'='pending')) THEN RAISE EXCEPTION 'Liquida los vales y consumos pendientes antes de retirar al empleado'; END IF;
    v_out:=v_employee||jsonb_build_object('active',(p_data->>'active')::boolean,'activeChangedAt',v_now,'activeChangedBy',u::text);
    st:=jsonb_set(st,'{employees}',(SELECT jsonb_agg(CASE WHEN e->>'id'=v_id THEN v_out ELSE e END ORDER BY ord) FROM jsonb_array_elements(st->'employees') WITH ORDINALITY AS q(e,ord)),true);
  ELSIF p_action IN ('attendance_mark','payroll_run','payroll_run_v5','employee_purchase') THEN
