@@ -1,4 +1,5 @@
 import {redondearCentimosBs,tasaOperativaBs} from './redondeoBs.js';
+import {deliveryPayrollPeople} from './personalDeliveryV510.js';
 import {fechaCaracas} from './asistenciaSemanal.js';
 import {registrarAdelanto,calcularNominaEmpleado,configurarRemuneracion} from './reglasV5.js';
 function check(ok,msg){if(!ok)throw Error(msg);}
@@ -23,7 +24,7 @@ export function guardarAdelanto(state,input,actor){
  authorize(actor);const next=structuredClone(state);next.employeeAdvances??=[];
  check(input.id&&!next.employeeAdvances.some(a=>a.id===input.id),'Adelanto duplicado');
  check(input.reason?.trim().length>=3,'Indica el motivo del adelanto');
- const emp=next.employees.find(e=>e.id===input.employeeId);check(emp,'Empleado inexistente');
+ const emp=next.employees.find(e=>e.id===input.employeeId&&e.active)||deliveryPayrollPeople(next).find(e=>e.id===input.employeeId);check(emp&&(!emp.payMode||emp.payMode!=='delivery'||deliveryPayrollPeople(next).some(d=>d.id===emp.id&&!d.unlinked)),'Empleado o repartidor no vinculado');
  const record={...registrarAdelanto({...input,amount:redondearCentimosBs(input.amount),branchId:emp.branchId},emp,actor),originalAmountCents:input.amount,roundingAdjustmentCents:redondearCentimosBs(input.amount)-input.amount,branchId:input.branchId??null,cashBranchId:input.cashBranchId??(input.method==='Efectivo Bs'?input.branchId:null)};
  check(record.currency==='VES','La nómina semanal y sus adelantos se registran en Bs');
  cashOut(next,record.cashBranchId,record.amount,record.method,actor,record.id,record.at,'Adelanto '+record.employeeId);
