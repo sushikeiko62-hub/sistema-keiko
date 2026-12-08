@@ -91,6 +91,11 @@ jobs:
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node qa/browser/smoke.mjs
+          VITE_SUPABASE_URL=https://keiko-qa.invalid VITE_SUPABASE_PUBLISHABLE_KEY=fixture-only npm run dev -- --port 4174 --strictPort > /tmp/keiko-auth-vite.log 2>&1 &
+          auth_pid=$!
+          trap 'kill "$auth_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4174/ >/dev/null && break; sleep 1; done
+          node qa/browser/approval-session.mjs
 
   concurrency-v510:
     runs-on: ubuntu-latest
