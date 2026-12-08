@@ -1,3 +1,24 @@
+-- Identidad de repartidor: perfil Auth o empleado vinculado de manera explícita.
+CREATE OR REPLACE FUNCTION keiko_private.driver_advance_balance(st jsonb,driver text)
+RETURNS numeric LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT coalesce(sum((a->>'balance')::numeric),0) FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) a
+ WHERE a->>'currency'='VES' AND (a->>'balance')::numeric>0 AND (a->>'employeeId'=driver OR EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employees','[]')) e WHERE e->>'driverProfileId'=driver AND e->>'id'=a->>'employeeId'))
+$$;
+REVOKE ALL ON FUNCTION keiko_private.driver_advance_balance(jsonb,text) FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION keiko_private.driver_advance_apply(st jsonb,driver text,amount numeric)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE a jsonb; remaining numeric:=amount; taken numeric; rows jsonb:='[]'; ids jsonb:='[]';
+BEGIN
+ IF amount<0 OR amount>keiko_private.driver_advance_balance(st,driver) THEN RAISE EXCEPTION 'Descuento de delivery inválido';END IF;
+ FOR a IN SELECT value FROM jsonb_array_elements(coalesce(st->'employeeAdvances','[]')) ORDER BY value->>'at',value->>'id' LOOP
+   IF remaining>0 AND a->>'currency'='VES' AND (a->>'balance')::numeric>0 AND (a->>'employeeId'=driver OR EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'employees','[]')) e WHERE e->>'driverProfileId'=driver AND e->>'id'=a->>'employeeId')) THEN
+    taken:=least(remaining,(a->>'balance')::numeric);remaining:=remaining-taken;ids:=ids||jsonb_build_array(jsonb_build_object('id',a->>'id','amount',taken));a:=jsonb_set(a,'{balance}',to_jsonb((a->>'balance')::numeric-taken),true);
+   END IF;rows:=rows||jsonb_build_array(a);
+ END LOOP;
+ IF remaining<>0 THEN RAISE EXCEPTION 'Saldo de adelanto cambió';END IF;
+ RETURN jsonb_build_object('state',jsonb_set(st,'{employeeAdvances}',rows,true),'advanceIds',ids);
+END $$;
+REVOKE ALL ON FUNCTION keiko_private.driver_advance_apply(jsonb,text,numeric) FROM PUBLIC,anon,authenticated;
 -- V5.10: solo funciones de operación y lectura. No modifica pedidos históricos.
 CREATE OR REPLACE FUNCTION public.keiko_operate(p_action text, p_data jsonb, p_request_id uuid)
  RETURNS jsonb
@@ -14,7 +35,7 @@ DECLARE
  v_expected_bs numeric; v_expected_usd numeric; v_counted_bs numeric; v_counted_usd numeric;
  v_cost numeric:=0; v_require jsonb:='{}'::jsonb; v_found boolean; v_now text := to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
  v_due numeric; v_received numeric; v_fee numeric; v_currency text; v_method text; v_collect boolean; v_driver uuid;
- v_count int; v_type text; v_reason text; v_branch text; v_driver_id text; v_trip_order_id text; v_price numeric; v_payment jsonb; v_rec record;
+ v_count int; v_type text; v_reason text; v_branch text; v_driver_id text; v_trip_order_id text; v_price numeric; v_payment jsonb; v_rec record; v_advance numeric:=0; v_gross_fee numeric; v_deduction jsonb; v_advance_ids jsonb:='[]'; v_batch_gross numeric; v_batch_expected numeric;
 BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'Inicia sesión' USING ERRCODE='42501'; END IF;
  IF p_request_id IS NULL OR p_action IS NULL OR jsonb_typeof(p_data)<>'object' THEN RAISE EXCEPTION 'Solicitud inválida' USING ERRCODE='22023'; END IF;
@@ -281,9 +302,15 @@ BEGIN
    IF (SELECT count(distinct value) FROM jsonb_array_elements_text(p_data->'orderIds'))<>jsonb_array_length(p_data->'orderIds') THEN RAISE EXCEPTION 'Carreras repetidas'; END IF;
    v_driver_id:=p_data->>'driverId';v_currency:=p_data->>'currency';v_rows:='[]'::jsonb;
    IF v_driver_id IS NULL OR v_currency IS NULL THEN RAISE EXCEPTION 'Repartidor y moneda requeridos'; END IF;
+   SELECT coalesce(sum((o->>'driverFeeCents')::numeric),0) INTO v_batch_gross FROM jsonb_array_elements(data->'orders') o WHERE o->>'id' IN (SELECT value FROM jsonb_array_elements_text(p_data->'orderIds'));
+   v_batch_expected:=CASE WHEN v_currency='VES' THEN least(v_batch_gross,keiko_private.driver_advance_balance(data,v_driver_id)) ELSE 0 END;
+   IF v_batch_expected IS DISTINCT FROM coalesce((p_data->>'expectedAdvanceCents')::numeric,0) THEN RAISE EXCEPTION 'Cambió el descuento de adelantos; revisa el corte';END IF;
    FOR v_trip_order_id IN SELECT value FROM jsonb_array_elements_text(p_data->'orderIds') LOOP
      IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(data->'orders') o WHERE o->>'id'=v_trip_order_id AND o->>'driverId'=v_driver_id AND o->>'driverCurrency'=v_currency AND o->>'branchId'=b) THEN RAISE EXCEPTION 'Carreras de otro repartidor, moneda o sucursal'; END IF;
-     x:=public.keiko_operate('delivery_settle_v5',jsonb_build_object('orderId',v_trip_order_id,'branchId',b,'method',p_data->>'method'),gen_random_uuid());
+     SELECT payload INTO data FROM public.keiko_app_state WHERE id='primary';
+     SELECT (o->>'driverFeeCents')::numeric INTO v_gross_fee FROM jsonb_array_elements(data->'orders') o WHERE o->>'id'=v_trip_order_id;
+     v_advance:=CASE WHEN v_currency='VES' THEN least(v_gross_fee,keiko_private.driver_advance_balance(data,v_driver_id)) ELSE 0 END;
+     x:=public.keiko_operate('delivery_settle_v5',jsonb_build_object('orderId',v_trip_order_id,'branchId',b,'method',p_data->>'method','expectedAdvanceCents',v_advance),gen_random_uuid());
      v_rows:=v_rows||jsonb_build_array(x->'result');
    END LOOP;
    -- Las operaciones anidadas escribieron el estado bajo el mismo lock. No sobrescribir.
@@ -340,7 +367,12 @@ BEGIN
      IF v_order->>'deliveryStatus'<>'delivered' OR v_order->>'status'<>'delivered' OR coalesce(v_order->>'settled','false')='true' OR coalesce((v_order->>'cashUsdCents')::numeric,0)<>coalesce((v_order->>'receivedCents')::numeric,0) THEN RAISE EXCEPTION 'Carrera pendiente o ya liquidada'; END IF;
      v_fee:=coalesce((v_order->>'driverFeeCents')::numeric,0);v_currency:=v_order->>'driverCurrency';v_method:=p_data->>'method';
      IF v_fee<=0 OR NOT coalesce((v_currency='USD' AND v_method IN ('Efectivo USD','Zelle','Zinli')) OR (v_currency='VES' AND v_method IN ('Efectivo Bs','Pago móvil','Transferencia','Punto de venta')),false) THEN RAISE EXCEPTION 'Forma de pago inválida'; END IF;
-     IF v_method IN ('Efectivo USD','Efectivo Bs') THEN
+     v_gross_fee:=v_fee;
+     v_advance:=CASE WHEN v_currency='VES' THEN least(v_fee,keiko_private.driver_advance_balance(data,v_order->>'driverId')) ELSE 0 END;
+     IF v_advance IS DISTINCT FROM coalesce((p_data->>'expectedAdvanceCents')::numeric,0) THEN RAISE EXCEPTION 'Cambió el descuento de adelantos; revisa la liquidación';END IF;
+     IF v_advance>0 THEN v_deduction:=keiko_private.driver_advance_apply(data,v_order->>'driverId',v_advance);data:=v_deduction->'state';v_advance_ids:=v_deduction->'advanceIds';END IF;
+     v_fee:=v_fee-v_advance;
+     IF v_fee>0 AND v_method IN ('Efectivo USD','Efectivo Bs') THEN
        SELECT s INTO v_session FROM jsonb_array_elements(coalesce(data->'sessions','[]'::jsonb)) s WHERE coalesce(s->>'branchId','central')=b AND s->>'closedAt' IS NULL LIMIT 1;
        IF v_session IS NULL THEN RAISE EXCEPTION 'Caja abierta requerida'; END IF;
        v_type:=CASE WHEN v_currency='USD' THEN 'USD' ELSE 'Bs' END;
@@ -351,7 +383,7 @@ BEGIN
        v_session:=jsonb_set(v_session,'{movements}',coalesce(v_session->'movements','[]'::jsonb)||jsonb_build_array(jsonb_build_object('id',gen_random_uuid()::text,'date',v_now,'type','out','currency',v_type,'amount',v_fee/100,'reason','Liquidación delivery '||v_id,'orderId',v_id,'by',u::text)),true);
        data:=jsonb_set(data,'{sessions}',(SELECT jsonb_agg(CASE WHEN s->>'id'=v_session->>'id' THEN v_session ELSE s END) FROM jsonb_array_elements(data->'sessions') s),true);
      END IF;
-     outrow:=v_order||jsonb_build_object('settled',true,'settledBy',u::text,'settledAt',v_now,'settledMethod',v_method);
+     outrow:=v_order||jsonb_build_object('settled',true,'settledBy',u::text,'settledAt',v_now,'settledMethod',v_method,'settledNetCents',v_fee,'driverAdvanceCents',v_advance,'driverAdvanceIds',v_advance_ids);
    END IF;
    data:=jsonb_set(data,'{orders}',(SELECT jsonb_agg(CASE WHEN o->>'id'=v_id THEN outrow ELSE o END) FROM jsonb_array_elements(data->'orders') o),true);
 
@@ -459,7 +491,7 @@ BEGIN
      'workSession',j,'branches',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s->'id','name',s->'name','active',s->'active')) FROM jsonb_array_elements(coalesce(st->'branches','[]'::jsonb)) s WHERE s->>'active'='true'),'[]'::jsonb),
      'deliveryDrivers',CASE WHEN p.permissions ? 'delivery' THEN keiko_private.jornada_drivers(b) ELSE '[]'::jsonb END,
      'tables', coalesce((select jsonb_agg(x) from jsonb_array_elements(coalesce(st->'tables','[]'::jsonb)) x where coalesce(x->>'branchId','central')=b),'[]'::jsonb),
-     'products', coalesce((select jsonb_agg(CASE WHEN p.permissions ? 'menu' OR p.permissions ? 'recetas' THEN x ELSE x - 'recipe' - 'costUsd' END) from jsonb_array_elements(coalesce(st->'products','[]'::jsonb)) x),'[]'::jsonb),
+     'products', coalesce((select jsonb_agg(CASE WHEN p.permissions ? 'menu' OR p.permissions ? 'recetas' THEN x WHEN p.permissions ? 'cocina' THEN x - 'costUsd' ELSE x - 'recipe' - 'costUsd' END) from jsonb_array_elements(coalesce(st->'products','[]'::jsonb)) x),'[]'::jsonb),
      'ingredients', coalesce((select jsonb_agg(CASE WHEN p.permissions ? 'recetas' OR p.permissions ? 'reportes' THEN x ELSE x - 'unitCostUsd' END) from jsonb_array_elements(coalesce(st->'ingredients','[]'::jsonb)) x),'[]'::jsonb),
      'branchStocks',jsonb_build_object(b,coalesce(st->'branchStocks'->b,'{}'::jsonb)),
      'orders',coalesce((select jsonb_agg(
@@ -520,6 +552,15 @@ BEGIN
    IF p.permissions ? 'comandas' OR p.permissions ? 'ventas' OR p.permissions ? 'cocina' THEN
      v_result:=v_result||jsonb_build_object('comandaHistory',coalesce((SELECT jsonb_agg(jsonb_build_object('id',o->'id','branchId',coalesce(o->'branchId','"central"'::jsonb),'origin',o->'origin','tableId',o->'tableId','status',o->'status','createdAt',o->'createdAt','paidAt',o->'paidAt','createdBy',o->'createdBy','cashierId',o->'cashierId','preparingAt',o->'preparingAt','preparedBy',o->'preparedBy','readyAt',o->'readyAt','readyBy',o->'readyBy','deliveredAt',o->'deliveredAt','deliveredBy',o->'deliveredBy','cancelledAt',o->'cancelledAt','cancelReason',o->'cancelReason','items',coalesce((SELECT jsonb_agg(jsonb_build_object('name',i->'name','qty',i->'qty','productId',i->'productId','note',i->'note','recipeSnapshot',i->'recipeSnapshot')) FROM jsonb_array_elements(coalesce(o->'items','[]')) i),'[]')) || CASE WHEN p.permissions ? 'ventas' THEN jsonb_build_object('payments',o->'payments') ELSE '{}'::jsonb END) FROM jsonb_array_elements(coalesce(st->'orders','[]')) o WHERE global_admin OR coalesce(o->>'branchId','central')=b),'[]'));
      v_result:=v_result||jsonb_build_object('comandaActors',coalesce((SELECT jsonb_object_agg(pr.id::text,pr.full_name) FROM public.profiles pr WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(v_result->'comandaHistory') o WHERE pr.id::text IN (o->>'createdBy',o->>'cashierId',o->>'preparedBy',o->>'readyBy',o->>'deliveredBy'))),'{}'));
+   END IF;
+   IF p.permissions ? 'empleados' OR p.permissions ? 'nomina' OR p.permissions ? 'vales' THEN
+     v_result:=v_result||jsonb_build_object('payrollDrivers',coalesce((SELECT jsonb_agg(jsonb_build_object('id',pr.id,'name',pr.full_name,'active',pr.active)) FROM public.profiles pr WHERE pr.role='delivery'),'[]'));
+   END IF;
+   IF p.permissions ? 'nomina' OR p.permissions ? 'empleados' THEN
+     v_result:=v_result||jsonb_build_object('deliveryPayrollOrders',coalesce((SELECT jsonb_agg(jsonb_build_object('id',o->'id','driverId',o->'driverId','status',o->'status','driverCurrency',o->'driverCurrency','driverFeeCents',o->'driverFeeCents','settled',o->'settled','settledAt',o->'settledAt','settledNetCents',o->'settledNetCents','driverAdvanceCents',o->'driverAdvanceCents','cashUsdCents',o->'cashUsdCents','receivedCents',o->'receivedCents','deliveredAt',o->'deliveredAt','branchId',o->'branchId')) FROM jsonb_array_elements(coalesce(st->'orders','[]')) o WHERE o->>'origin'='delivery' AND o->>'driverId' IS NOT NULL),'[]'));
+   END IF;
+   IF p.permissions ? 'delivery' AND p.permissions ? 'delivery_settle' THEN
+     v_result:=v_result||jsonb_build_object('driverAdvanceBalances',coalesce((SELECT jsonb_object_agg(x.driver_id,keiko_private.driver_advance_balance(st,x.driver_id)) FROM (SELECT DISTINCT o->>'driverId' AS driver_id FROM jsonb_array_elements(coalesce(st->'orders','[]')) o WHERE o->>'branchId'=b AND o->>'driverId' IS NOT NULL) x),'{}'));
    END IF;
    st:=v_result;
  END IF;
