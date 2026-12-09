@@ -6,11 +6,17 @@ import { fechaVenezuela } from './corteDelivery.js';
 
 const cents=n=>Math.round(Number(n)*100);
 const cash=new Set(['Efectivo Bs','Efectivo USD']);
-export function prepareOfflineCashSale({user,jornada,db,items,payments,requestId,now=new Date().toISOString()}){
+export function prepareOfflineCashSale({user,jornada,db,items,payments,details={},requestId,now=new Date().toISOString()}){
  if(!user?.active||!(user.role==='owner'||(user.permissions||[]).includes('ventas')))throw Error('Sin permiso de ventas');
  if(!jornada?.branchId||jornada.userId!==user.id||jornada.day!==fechaVenezuela(new Date(now)))throw Error('Jornada no vigente');
  const branchId=jornada.branchId;
  if(!db.branches?.some(b=>b.id===branchId&&b.active===true))throw Error('Sucursal inactiva');
+ const origin=details.origin||'local';
+ if(!['local','delivery'].includes(origin))throw Error('Origen no permitido sin conexión');
+ const tableId=origin==='local'?(details.tableId||null):null;
+ if(tableId&&!db.tables?.some(t=>t.id===tableId&&t.active===true&&(t.branchId||'central')===branchId))throw Error('Mesa no confirmada en esta sede');
+ const contact=origin==='delivery'?{customer:String(details.customer||'').trim(),address:String(details.address||'').trim(),phone:String(details.phone||'').trim()}:{};
+ if(origin==='delivery'&&(!contact.customer||contact.customer.length>100||!contact.address||contact.address.length>300||!contact.phone||contact.phone.length>40))throw Error('Completa los datos del delivery pagado en efectivo');
  const shifts=(db.sessions||[]).filter(s=>s.branchId===branchId&&!s.closedAt&&s.openedBy===user.id);
  if(shifts.length!==1)throw Error('Requiere una caja propia previamente confirmada');
  if(!Array.isArray(items)||items.length<1||items.length>30)throw Error('Carrito inválido');
@@ -31,5 +37,5 @@ export function prepareOfflineCashSale({user,jornada,db,items,payments,requestId
  const rows=payments.map((p,i)=>({id:String(i),method:p.method,amountEntered:Number(p.amountEntered)}));
  const built=calcularCobroKeiko(rows,rate,total/100,usesBs);
  const quote={totalCents:total,rate:usesBs?rate:null,changeBs:built.changeBs,changeUsdCents:cents(built.changeUsd)};
- return newEntry({scope:{userId:user.id,branchId},action:'offline_cash_sale',id:requestId,now,data:{userId:user.id,branchId,sessionId:shifts[0].id,workDay:jornada.day,capturedAt:now,items:catalog,payments:rows.map(({method,amountEntered})=>({method,amountEntered})),quote},projection:{totalCents:total,status:'pending_sync'}});
+ return newEntry({scope:{userId:user.id,branchId},action:'offline_cash_sale',id:requestId,now,data:{userId:user.id,branchId,sessionId:shifts[0].id,workDay:jornada.day,capturedAt:now,origin,tableId,...contact,items:catalog,payments:rows.map(({method,amountEntered})=>({method,amountEntered})),quote},projection:{totalCents:total,status:'pending_sync'}});
 }
