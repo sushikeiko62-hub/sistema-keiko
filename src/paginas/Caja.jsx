@@ -11,6 +11,8 @@ import { Heading, Stat } from '../componentes/Comunes';
 export default function Cash() {
   const { offline, db, user, update, activeSession, cloudConfigured, operate } = useApp();
   const [notice,setNotice] = useState('');
+  const localMode=offline?.enabled&&offline.state.status==='offline';
+  const shiftPending=offline?.enabled&&offline.state.entries.some(e=>['open_shift','close_shift'].includes(e.operation));
   const lastClosed=db.sessions.filter(s=>s.closedAt&&(s.branchId||'central')===db.settings.activeBranchId).sort((a,b)=>b.closedAt.localeCompare(a.closedAt))[0];
   const [openBs, setOpenBs] = useState(String(lastClosed?.countedBs??0));
   const [openUsd, setOpenUsd] = useState(String(lastClosed?.countedUsd??0));
@@ -55,6 +57,7 @@ export default function Cash() {
   return (
     <>
       <Heading title="Caja y cierres" subtitle="Apertura, control de movimientos, pagos mixtos y cierre por moneda." />
+      {offline?.enabled&&offline.state.pending>0&&<p className="notice" role="status">{offline.state.pending} operaciones pendientes. Los saldos mostrados son los últimos confirmados; no representan el efectivo local pendiente. {shiftPending?'Apertura o cierre en revisión: no recibir más efectivo.':''}</p>}
 
       {!activeSession ? (
         <section className="panel narrow">
@@ -68,8 +71,8 @@ export default function Cash() {
             Efectivo inicial en USD
             <input type="number" min="0" value={openUsd} onChange={e => setOpenUsd(e.target.value)} />
           </label>
-          <button className="btn primary full" onClick={async () => {
-            if (cloudConfigured) { try { await operate('open_shift', { openingBs: Number(openBs)||0, openingUsd: Number(openUsd)||0, branchId: db.settings.activeBranchId }); setNotice('Caja abierta y guardada en la nube.'); } catch(e) { setNotice(e.message); } return; }
+          <button className="btn primary full" disabled={shiftPending} onClick={async () => {
+            if (cloudConfigured) { try { const payload={openingBs:Number(openBs)||0,openingUsd:Number(openUsd)||0,branchId:db.settings.activeBranchId};if(localMode)await offline.captureAction('open_shift',payload);else await operate('open_shift',payload);setNotice(localMode?'Solicitud de apertura guardada. No cobres hasta que la nube confirme la caja.':'Caja abierta y guardada en la nube.'); } catch(e) { setNotice(e.message); } return; }
             update(s => {
               s.sessions.unshift({
                 id: uid(),
@@ -129,7 +132,7 @@ export default function Cash() {
                 Motivo
                 <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej. Cambio o gasto menor" />
               </label>
-              <button className="btn muted full" disabled={!reason.trim() || Number(amount) <= 0} onClick={async () => {
+              <button className="btn muted full" disabled={shiftPending||!reason.trim() || Number(amount) <= 0} onClick={async () => {
                 if (cloudConfigured) { try { const payload={sessionId: activeSession.id, type, currency, amount: Number(amount), reason, branchId: db.settings.activeBranchId}; const pending=offline?.enabled&&offline.state.status==='offline'; if(pending)await offline.captureAction('cash_move',payload);else await operate('cash_move',payload); setAmount(''); setReason(''); setNotice(pending?'Movimiento guardado en este equipo, pendiente de sincronización.':'Movimiento guardado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
@@ -162,9 +165,9 @@ export default function Cash() {
                 )}
               </div>
             )}
-            <button className="btn primary full" disabled={countBs === '' || countUsd === '' || Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01} onClick={async () => {
+            <button className="btn primary full" disabled={shiftPending||countBs === '' || countUsd === '' || (!localMode&&(Math.abs(Number(countBs) - calculate('Bs')) > 0.01 || Math.abs(Number(countUsd) - calculate('USD')) > 0.01))} onClick={async () => {
               if (window.confirm('¿Confirmar cierre de caja?')) {
-                if (cloudConfigured) { try { await operate('close_shift', {sessionId: activeSession.id, countedBs: Number(countBs), countedUsd: Number(countUsd), branchId: db.settings.activeBranchId }); setNotice('Cierre registrado en la nube.'); } catch(e) { setNotice(e.message); } return; }
+                if (cloudConfigured) { try { const payload={sessionId:activeSession.id,countedBs:Number(countBs),countedUsd:Number(countUsd),branchId:db.settings.activeBranchId};if(localMode)await offline.captureAction('close_shift',payload);else await operate('close_shift',payload);setNotice(localMode?'Conteo guardado. Cierre pendiente de conciliación en la nube; no recibas más efectivo.':'Cierre registrado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
                   session.closedAt = new Date().toISOString();
