@@ -73,3 +73,11 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4175/ >/dev/null && break; sleep 1; done
           node qa/browser/offline-shell.mjs
+      - name: Verificar caja completa con Supabase simulado y desconexión real
+        run: |
+          VITE_SUPABASE_URL=https://keiko-qa.invalid VITE_SUPABASE_PUBLISHABLE_KEY=fixture-only VITE_KEIKO_OFFLINE_QA=true npm run build
+          npm run preview -- --port 4176 --strictPort > /tmp/keiko-offline-pos.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4176/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-pos.mjs
