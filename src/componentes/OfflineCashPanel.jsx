@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {failureKind,pendingCount} from '../lib/offlineJournal.js';
+import {failureKind,pendingCount,retryConflict,listUserJournals,encryptPending} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
 import {recordOfflineAction} from '../lib/offlineActions.js';
@@ -76,7 +76,20 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    return e;
   }finally{saveBusy.current=false;}
  };
- return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction};
+ const retry=async(id)=>{
+  if(!enabled||!scope||state.scopeId!==scopeId||state.status!=='conflict'||busy.current||saveBusy.current)throw Error('No se puede reintentar ahora');
+  saveBusy.current=true;
+  try{await retryConflict(scope,id);setState(s=>({...s,status:'checking',error:''}));}finally{saveBusy.current=false;}
+ };
+ const backup=async(passphrase)=>{
+  if(!enabled||!user?.id)throw Error('Inicia sesión');
+  const identity=user.id;
+  const encrypted=await encryptPending(await listUserJournals(identity),passphrase);
+  if(latest.current.user?.id!==identity)throw Error('La sesión cambió');
+  const url=URL.createObjectURL(new Blob([encrypted],{type:'application/json'}));
+  try{const a=document.createElement('a');a.href=url;a.download='keiko-pendientes-cifrados.json';a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ };
+ return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction,retry,backup};
 }
 export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,onCaptured}){
  const [usd,setUsd]=useState(''),[bs,setBs]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false);
@@ -102,7 +115,20 @@ export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,o
     catch(e){setMessage(e.message);}finally{setSaving(false);}
    }}>Guardar venta en este equipo</button>
   </div>}
+  <OfflineReview offline={offline}/>
   {message&&<p role="status">{message}</p>}
-  {state.entries.map(e=><p key={e.id}><small>{e.id} · {e.createdAt} · ${((e.totalCents||0)/100).toFixed(2)} · {e.state}{e.error?' · '+e.error:''}</small></p>)}
+  {state.entries.map(e=><p key={e.id}><small>{e.id} · {e.createdAt} · {e.operation||'venta'} · ${((e.totalCents||0)/100).toFixed(2)} · {e.state}{e.error?' · '+e.error:''}</small></p>)}
  </section>;
+}
+
+export function OfflineReview({offline}){
+ const [pass,setPass]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ if(!offline?.enabled)return null;
+ const first=offline.state.entries[0];
+ const run=async(fn)=>{if(busy)return;setBusy(true);setMsg('');try{await fn();}catch(e){setMsg(e.message);}finally{setBusy(false);}};
+ return <div>
+ {first?.state==='conflict'&&<button type="button" className="btn muted" disabled={busy} onClick={()=>{if(window.confirm('¿Ya revisaste el conflicto? Se reintentará la misma operación sin cambiar datos ni repetir el cobro.'))void run(()=>offline.retry(first.id));}}>Reintentar operación original</button>}
+ <details><summary>Respaldo cifrado de operaciones pendientes de mi cuenta</summary><label>Clave de respaldo (mínimo 12 caracteres)<input type="password" autoComplete="new-password" value={pass} onChange={e=>setPass(e.target.value)}/></label><button type="button" className="btn muted" disabled={busy||pass.length<12} onClick={()=>void run(async()=>{try{await offline.backup(pass);setMsg('Respaldo generado. Conserva la clave en un lugar seguro.');}finally{setPass('');}})}>Exportar respaldo cifrado</button><p className="help">No borra ni confirma operaciones. La revisión de caja sigue siendo necesaria.</p></details>
+ {msg&&<p role="status">{msg}</p>}
+ </div>;
 }
