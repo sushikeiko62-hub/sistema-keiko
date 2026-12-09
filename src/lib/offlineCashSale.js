@@ -31,5 +31,5 @@ export function prepareOfflineCashSale({user,jornada,db,items,payments,requestId
  const rows=payments.map((p,i)=>({id:String(i),method:p.method,amountEntered:Number(p.amountEntered)}));
  const built=calcularCobroKeiko(rows,rate,total/100,usesBs);
  const quote={totalCents:total,rate:usesBs?rate:null,changeBs:built.changeBs,changeUsdCents:cents(built.changeUsd)};
- return newEntry({scope:{userId:user.id,branchId},action:'offline_cash_sale',id:requestId,now,data:{branchId,sessionId:shifts[0].id,workDay:jornada.day,capturedAt:now,items:catalog,payments:rows.map(({method,amountEntered})=>({method,amountEntered})),quote},projection:{totalCents:total,status:'pending_sync'}});
+ return newEntry({scope:{userId:user.id,branchId},action:'offline_cash_sale',id:requestId,now,data:{userId:user.id,branchId,sessionId:shifts[0].id,workDay:jornada.day,capturedAt:now,items:catalog,payments:rows.map(({method,amountEntered})=>({method,amountEntered})),quote},projection:{totalCents:total,status:'pending_sync'}});
 }
