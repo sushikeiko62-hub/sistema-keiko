@@ -1,4 +1,4 @@
-import {isPending,useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {isPending,failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
