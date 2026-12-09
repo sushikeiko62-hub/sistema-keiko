@@ -9,6 +9,7 @@ DECLARE
  created jsonb; paid jsonb; oid text; actual jsonb; now_day date:=(now() AT TIME ZONE 'America/Caracas')::date;
 BEGIN
  IF u IS NULL OR p_request_id IS NULL OR jsonb_typeof(p_data) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Solicitud inválida' USING ERRCODE='42501'; END IF;
+ IF p_data->>'userId' IS DISTINCT FROM u::text THEN RAISE EXCEPTION 'La venta pertenece a otra cuenta' USING ERRCODE='42501'; END IF;
  SELECT * INTO p FROM public.profiles WHERE id=u AND active;
  IF NOT FOUND OR (p.role<>'owner' AND NOT (coalesce(p.permissions,'[]'::jsonb)?'ventas')) THEN RAISE EXCEPTION 'Sin permiso de ventas' USING ERRCODE='42501'; END IF;
  SELECT payload,revision INTO st,rev FROM public.keiko_app_state WHERE id='primary' FOR UPDATE;
