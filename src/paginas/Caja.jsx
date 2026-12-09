@@ -9,7 +9,7 @@ import { money, moneyBs, orderTotal, paymentOptions, uid, useApp } from '../stor
 import { Heading, Stat } from '../componentes/Comunes';
 
 export default function Cash() {
-  const { db, user, update, activeSession, cloudConfigured, operate } = useApp();
+  const { offline, db, user, update, activeSession, cloudConfigured, operate } = useApp();
   const [notice,setNotice] = useState('');
   const lastClosed=db.sessions.filter(s=>s.closedAt&&(s.branchId||'central')===db.settings.activeBranchId).sort((a,b)=>b.closedAt.localeCompare(a.closedAt))[0];
   const [openBs, setOpenBs] = useState(String(lastClosed?.countedBs??0));
@@ -130,7 +130,7 @@ export default function Cash() {
                 <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej. Cambio o gasto menor" />
               </label>
               <button className="btn muted full" disabled={!reason.trim() || Number(amount) <= 0} onClick={async () => {
-                if (cloudConfigured) { try { await operate('cash_move', {sessionId: activeSession.id, type, currency, amount: Number(amount), reason, branchId: db.settings.activeBranchId }); setAmount(''); setReason(''); setNotice('Movimiento guardado en la nube.'); } catch(e) { setNotice(e.message); } return; }
+                if (cloudConfigured) { try { const payload={sessionId: activeSession.id, type, currency, amount: Number(amount), reason, branchId: db.settings.activeBranchId}; const pending=offline?.enabled&&offline.state.status==='offline'; if(pending)await offline.captureAction('cash_move',payload);else await operate('cash_move',payload); setAmount(''); setReason(''); setNotice(pending?'Movimiento guardado en este equipo, pendiente de sincronización.':'Movimiento guardado en la nube.'); } catch(e) { setNotice(e.message); } return; }
                 update(s => {
                   const session = s.sessions.find(x => x.id === activeSession.id);
                   session.movements.push({ id: uid(), date: new Date().toISOString(), type, currency, amount: currency==='Bs'?redondearBs(amount):Number(amount), originalAmount:Number(amount),roundingAdjustment:currency==='Bs'?redondearBs(amount)-Number(amount):0, reason });
