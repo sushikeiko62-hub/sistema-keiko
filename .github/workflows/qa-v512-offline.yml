@@ -1,0 +1,48 @@
+name: Keiko V5.12 offline QA sin publicar
+on:
+  push:
+    branches: [v512-offline-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+  offline-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-ci-fixtures
+          POSTGRES_DB: keiko_offline_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d keiko_offline_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: only-ci-fixtures
+      PGDATABASE: keiko_offline_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar venta offline con PostgreSQL desechable
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/fixture_v5.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/concurrency_v510_fixture.sql
+          sed '/^CREATE OR REPLACE FUNCTION public.keiko_operator_snapshot()/,$d' qa/sql/comandas_v510.sql | psql -X -v ON_ERROR_STOP=1
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_cash_sale_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_cash_sale_v512.sql
