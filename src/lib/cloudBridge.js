@@ -38,7 +38,12 @@ export function withCloudProfiles(payload, rows = []) {
 export async function fetchOwnerContext() {
   if (!supabase) throw Error('Supabase no está configurado.');
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return null;
+  if(authError){
+    // An outage is not a sign-out. Only a missing/invalid session clears identity.
+    if(authError.name==='AuthSessionMissingError'||authError.status===401||authError.status===403)return null;
+    throw authError;
+  }
+  if(!user)return null;
   const { data: current, error: profileError } = await supabase.from('profiles')
     .select('id,full_name,username,role,permissions,active,branch_id').eq('id', user.id).maybeSingle();
   if (profileError) throw profileError;
