@@ -14,6 +14,8 @@ import { executeOperation, executeWithManager } from './lib/operatorApi';
 import {readJournal,pendingCount,failureKind} from './lib/offlineJournal';
 import {rememberCashier,restoreCashier,forgetCashier} from './lib/offlineRecovery';
 import {useOfflineCash} from './componentes/OfflineCashPanel';
+import {recordProtectedPayment} from './lib/protectedPayment';
+import {syncOfflineCashSales} from './lib/offlineCashSync';
 const offlineCashQA=import.meta.env.VITE_KEIKO_OFFLINE_QA==='true';
 async function ensureNoPendingCash(userId,branchId){
  if(!offlineCashQA||!userId||!branchId)return;
@@ -429,6 +431,7 @@ export function AppProvider({ children }) {
     const revision=cloudRevisionRef.current,epoch=authEpoch.current;
     const task=cloudWriteQueue.current.then(async()=>{
       if(epoch!==authEpoch.current||!cloudReadyRef.current||!jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current))throw Error('Confirma tu sesión antes de guardar.');
+      await ensureNoPendingCash(user?.id,jornadaRef.current?.branchId);
       const {error}=await supabase.rpc(rpc,{p_action:action,p_data:data,p_expected_revision:revision});
       if(error)throw Error(error.message);
       if(epoch!==authEpoch.current)throw Error('La sesión cambió; vuelve a entrar.');
@@ -446,6 +449,18 @@ export function AppProvider({ children }) {
       const j=jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current);
       if(!permiteOperacionJornada(user,j,action,data.branchId))throw Error('Selecciona la sede de trabajo autorizada antes de operar.');
       await ensureNoPendingCash(user?.id,j?.branchId);
+      if(offlineCashQA&&action==='pay_order'){
+        const epoch=authEpoch.current;
+        const scope={userId:user.id,branchId:j.branchId};
+        const entry=await recordProtectedPayment({user,jornada:j,db:cloudDbRef.current,data,requestId:crypto.randomUUID()});
+        const stillActive=()=>epoch===authEpoch.current;
+        try{
+          await syncOfflineCashSales({scope,client:supabase,stillActive,confirmed:async()=>{if(!await fetchCloud())throw Error('No se pudo comprobar la nube');}});
+          const saved=(await readJournal(scope)).entries.find(x=>x.id===entry.id);
+          if(saved?.state==='synced'&&stillActive())return {id:data.orderId,status:'approved'};
+        }catch{/* The durable payment remains for reconciliation. */}
+        throw Error('Cobro guardado para conciliación. No vuelvas a cobrar ni crear otra comanda para este pago.');
+      }
       const result = await executeOperation(action, data);
       await fetchCloud();
       setCloudState(s => ({ ...s, error: '' }));
