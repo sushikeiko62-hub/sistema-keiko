@@ -12,7 +12,7 @@ export function buildCashierCache({db,user,jornada,revision,now=Date.now()}){
  const products=(db.products||[]).filter(p=>p.available===true).map(p=>({id:p.id,name:p.name,price:p.price,category:p.category,available:true,description:p.description||''}));
  const safeUser={id:user.id,name:user.name,role:'cashier',active:true,permissions:['ventas']};
  const settings={businessName:db.settings?.businessName||'Sushi Keiko',activeBranchId:branchId,bsPerUsd:db.settings?.bsPerUsd,bcvRateMeta:db.settings?.bcvRateMeta?{moneda:db.settings.bcvRateMeta.moneda,consultadoEn:db.settings.bcvRateMeta.consultadoEn,fuente:db.settings.bcvRateMeta.fuente}:null};
- const safeDb={settings,users:[safeUser],branches:db.branches.filter(b=>b.id===branchId).map(b=>({id:b.id,name:b.name,active:true})),products,sessions,orders:[],tables:[],ingredients:[],trips:[],extraTrips:[],stockMovements:[],branchStocks:{},authorizations:[],employees:[],employeePurchases:[],attendance:[],payroll:[],inventoryClosings:[],fxTrades:[],suppliers:[],expenses:[],employeeAdvances:[],workSession:jornada};
+ const safeDb={settings,users:[safeUser],branches:db.branches.filter(b=>b.id===branchId).map(b=>({id:b.id,name:b.name,active:true})),products,sessions,orders:[],tables:(db.tables||[]).filter(t=>t.active&&(t.branchId||'central')===branchId).map(t=>({id:t.id,name:t.name,branchId,active:true})),ingredients:[],trips:[],extraTrips:[],stockMovements:[],branchStocks:{},authorizations:[],employees:[],employeePurchases:[],attendance:[],payroll:[],inventoryClosings:[],fxTrades:[],suppliers:[],expenses:[],employeeAdvances:[],workSession:jornada};
  return {version:1,savedAt:now,revision,jornada,userId:user.id,db:safeDb};
 }
 export function canRestoreCashier(cache,session,now=Date.now()){
