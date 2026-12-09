@@ -2,13 +2,25 @@
 import {newEntry,mutateJournal,appendEntry,scopeKey} from './offlineJournal.js';
 import {fechaVenezuela} from './corteDelivery.js';
 import {redondearBs} from './redondeoBs.js';
-const allowed=new Set(['cash_move','order_status','delivery_status_v5','stock_move']);
+const allowed=new Set(['open_shift','close_shift','cash_move','order_status','delivery_status_v5','stock_move']);
 export function prepareOfflineAction({user,jornada,db,action,data,requestId,now=new Date().toISOString()}){
  if(!allowed.has(action)||!user?.active||jornada?.userId!==user.id||!jornada.branchId||jornada.day!==fechaVenezuela(new Date(now))||data.branchId!==jornada.branchId)throw Error('Operación no disponible sin conexión');
  const branchId=jornada.branchId,scope={userId:user.id,branchId};
  const can=k=>user.role==='owner'||user.permissions?.includes(k);
  let payload,expected,target;
- if(action==='cash_move'){
+ if(action==='open_shift'||action==='close_shift'){
+  if(!can('caja'))throw Error('Sin permiso de caja');
+  const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=999999999&&Math.abs(n*100-Math.round(n*100))<1e-5;
+  if(action==='open_shift'){
+   if(db.sessions?.some(s=>s.branchId===branchId&&!s.closedAt)||!valid(data.openingBs)||!valid(data.openingUsd))throw Error('Apertura inválida o caja ya abierta');
+   payload={branchId,openingBs:data.openingBs,openingUsd:data.openingUsd};expected={noOpenShift:true};
+  }else{
+   const s=db.sessions?.find(s=>s.id===data.sessionId&&s.openedBy===user.id&&s.branchId===branchId&&!s.closedAt);
+   if(!s||!valid(data.countedBs)||!valid(data.countedUsd))throw Error('Conteo inválido o caja no confirmada');
+   payload={branchId,sessionId:s.id,countedBs:data.countedBs,countedUsd:data.countedUsd};expected={openedAt:s.openedAt};
+  }
+  target='shift:'+branchId;
+ }else if(action==='cash_move'){
   if(!can('caja'))throw Error('Sin permiso de caja');
   const s=db.sessions?.find(s=>s.id===data.sessionId&&s.openedBy===user.id&&s.branchId===branchId&&!s.closedAt);
   const reason=String(data.reason||'').trim(),amount=Number(data.amount);
@@ -36,6 +48,7 @@ export async function recordOfflineAction(input,{locks=globalThis.navigator?.loc
  if(!locks?.request)throw Error('Bloqueo seguro no disponible');
  return locks.request('keiko-sync:'+scopeKey(e.scope),async()=>{
   await mutate(e.scope,j=>{
+   if(j.entries.some(x=>x.state!=='synced'&&['close_shift','open_shift'].includes(x.data?.operation)))throw Error('Hay una apertura o cierre pendiente. Espera confirmación antes de seguir.');
    if(e.projection.target&&j.entries.some(x=>x.state!=='synced'&&x.projection?.target===e.projection.target))throw Error('Esta comanda ya tiene un cambio pendiente. No lo repitas.');
    return appendEntry(j,e);
   });
