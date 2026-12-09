@@ -116,3 +116,45 @@ export async function encryptPending(journals,passphrase,crypt=globalThis.crypto
  const encrypted=await crypt.subtle.encrypt({name:'AES-GCM',iv},key,raw);
  return JSON.stringify({format:'keiko-encrypted-v1',kdf:'PBKDF2-SHA256',iterations:600000,cipher:'AES-256-GCM',salt:Array.from(salt),iv:Array.from(iv),data:Array.from(new Uint8Array(encrypted))});
 }
+
+/** Import only a backup from the current account and branch; never replace a local journal. */
+export async function decryptPending(serialized,passphrase,crypt=globalThis.crypto){
+ if(typeof serialized!=='string'||serialized.length>20000000||typeof passphrase!=='string'||passphrase.length<12)throw Error('Respaldo o clave inválidos');
+ const b=JSON.parse(serialized);
+ const bytes=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isInteger(x)&&x>=0&&x<=255);
+ if(b.format!=='keiko-encrypted-v1'||b.kdf!=='PBKDF2-SHA256'||b.iterations!==600000||b.cipher!=='AES-256-GCM'||!bytes(b.salt,16)||!bytes(b.iv,12)||!Array.isArray(b.data)||b.data.length<16||!bytes(b.data,b.data.length))throw Error('Formato de respaldo inválido');
+ const base=await crypt.subtle.importKey('raw',new TextEncoder().encode(passphrase),'PBKDF2',false,['deriveKey']);
+ const key=await crypt.subtle.deriveKey({name:'PBKDF2',salt:new Uint8Array(b.salt),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+ let raw;try{raw=await crypt.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(b.iv)},key,new Uint8Array(b.data));}catch{throw Error('Clave incorrecta o respaldo alterado');}
+ const data=JSON.parse(new TextDecoder().decode(raw));
+ if(data.format!=='keiko-offline-v512'||!Array.isArray(data.journals)||data.journals.length>100)throw Error('Contenido de respaldo inválido');
+ return data.journals;
+}
+const canonical=v=>v&&typeof v==='object'?(Array.isArray(v)?v.map(canonical):Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]))):v;
+export function mergeRecoveredJournal(journal,scope,journals){
+ if(!scope?.userId||!scope?.branchId||journal.scope!==scopeKey(scope))throw Error('Cuenta o sede inválida');
+ const matches=journals.filter(j=>j.scope===journal.scope);
+ if(matches.length!==1||!Array.isArray(matches[0].entries)||matches[0].entries.length>10000)throw Error('Respaldo no corresponde a esta cuenta y sede');
+ let out=journal,added=0;
+ for(const row of matches[0].entries){
+  if(!['offline_cash_sale','offline_action'].includes(row.action)||!/^[-0-9a-f]{36}$/i.test(row.id||'')||row.scope?.userId!==scope.userId||row.scope?.branchId!==scope.branchId||row.data?.userId!==scope.userId||!Number.isFinite(Date.parse(row.createdAt)))throw Error('Operación de respaldo inválida');
+  const e=newEntry({scope,action:row.action,data:row.data,id:row.id,now:row.createdAt,projection:row.projection});
+  const old=out.entries.find(x=>x.id===e.id);
+  if(old){
+   if(old.action!==e.action||JSON.stringify(canonical(old.data))!==JSON.stringify(canonical(e.data)))throw Error('Identificador con datos distintos: no se importó nada');
+   continue;
+  }
+  out=appendEntry(out,{...e,state:'conflict',error:'Recuperada de respaldo: verifica la operación original antes de reintentar'});
+  added++;
+ }
+ return {journal:out,added};
+}
+export async function importPending(scope,serialized,passphrase,{locks=globalThis.navigator?.locks,mutate=mutateJournal}={}){
+ if(!locks?.request)throw Error('Bloqueo seguro no disponible');
+ const journals=await decryptPending(serialized,passphrase);
+ let added=0;
+ await locks.request('keiko-sync:'+scopeKey(scope),()=>mutate(scope,j=>{
+  const merged=mergeRecoveredJournal(j,scope,journals);added=merged.added;return merged.journal;
+ }));
+ return added;
+}
