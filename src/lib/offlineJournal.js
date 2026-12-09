@@ -87,3 +87,32 @@ export async function replayJournal({scope,send,confirmed,read=readJournal,patch
   }
  });
 }
+
+/** Recheck the original immutable operation; never invent a second receipt or discard a sale. */
+export async function retryConflict(scope,id,{locks=globalThis.navigator?.locks,mutate=mutateJournal}={}){
+ if(!locks?.request)throw Error('Bloqueo seguro no disponible');
+ return locks.request('keiko-sync:'+scopeKey(scope),()=>mutate(scope,j=>{
+  const first=firstPending(j);
+  if(first?.id!==id||first.state!=='conflict')throw Error('Solo se puede revisar el primer conflicto de la cola');
+  return replaceEntry(j,id,{state:'pending',error:null});
+ }));
+}
+export async function listUserJournals(userId,indexedDBImpl){
+ if(!userId)throw Error('Identidad requerida');
+ const db=await openDb(indexedDBImpl);
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readonly'),r=tx.objectStore(STORE).getAll();
+  r.onsuccess=()=>resolve(r.result.filter(j=>{try{return JSON.parse(j.scope)[0]===userId;}catch{return false;}}));
+  r.onerror=()=>reject(r.error);
+ });}finally{db.close();}
+}
+/** Password is used only in memory for the encrypted backup; not stored in the journal. */
+export async function encryptPending(journals,passphrase,crypt=globalThis.crypto){
+ if(typeof passphrase!=='string'||passphrase.length<12)throw Error('Usa una clave de respaldo de al menos 12 caracteres');
+ const encoder=new TextEncoder(),salt=crypt.getRandomValues(new Uint8Array(16)),iv=crypt.getRandomValues(new Uint8Array(12));
+ const base=await crypt.subtle.importKey('raw',encoder.encode(passphrase),'PBKDF2',false,['deriveKey']);
+ const key=await crypt.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt']);
+ const raw=encoder.encode(JSON.stringify({format:'keiko-offline-v512',journals:journals.map(j=>({scope:j.scope,entries:j.entries.filter(x=>x.state!=='synced')}))}));
+ const encrypted=await crypt.subtle.encrypt({name:'AES-GCM',iv},key,raw);
+ return JSON.stringify({format:'keiko-encrypted-v1',kdf:'PBKDF2-SHA256',iterations:600000,cipher:'AES-256-GCM',salt:Array.from(salt),iv:Array.from(iv),data:Array.from(new Uint8Array(encrypted))});
+}
