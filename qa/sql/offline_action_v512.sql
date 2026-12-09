@@ -21,7 +21,9 @@ BEGIN
  IF b IS NULL OR j->>'branchId' IS DISTINCT FROM b OR j->>'day' IS DISTINCT FROM now_day::text OR p_data->>'workDay' IS DISTINCT FROM now_day::text OR arg->>'branchId' IS DISTINCT FROM b OR jsonb_typeof(arg) IS DISTINCT FROM 'object' OR jsonb_typeof(expected) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Jornada o sede cambió; requiere revisión' USING ERRCODE='42501';END IF;
  captured:=(p_data->>'capturedAt')::timestamptz;
  IF captured IS NULL OR captured>now()+interval '2 minutes' OR (captured AT TIME ZONE 'America/Caracas')::date<>now_day THEN RAISE EXCEPTION 'Fecha requiere revisión';END IF;
- IF action='cash_move' THEN
+ IF action='open_shift' THEN
+  IF expected->>'noOpenShift' IS DISTINCT FROM 'true' OR EXISTS(SELECT 1 FROM jsonb_array_elements(st->'sessions') x WHERE x->>'branchId'=b AND x->>'closedAt' IS NULL) THEN RAISE EXCEPTION 'Otra caja se abrió; requiere revisión';END IF;
+ ELSIF action IN ('cash_move','close_shift') THEN
   SELECT x INTO rowitem FROM jsonb_array_elements(st->'sessions') x WHERE x->>'id'=arg->>'sessionId' AND x->>'branchId'=b AND x->>'openedBy'=u::text AND x->>'closedAt' IS NULL;
   IF rowitem IS NULL OR rowitem->>'openedAt' IS DISTINCT FROM expected->>'openedAt' OR captured<(rowitem->>'openedAt')::timestamptz THEN RAISE EXCEPTION 'Caja cambió; requiere revisión';END IF;
  ELSIF action='stock_move' THEN
