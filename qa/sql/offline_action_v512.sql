@@ -18,6 +18,7 @@ BEGIN
   RETURN prior-'request';
  END IF;
  IF EXISTS(SELECT 1 FROM keiko_private.operation_receipts r WHERE r.request_id=p_request_id) THEN RAISE EXCEPTION 'Identificador reutilizado' USING ERRCODE='23505'; END IF;
+ PERFORM keiko_private.offline_review_guard(p_request_id,'offline_action',p_data);
  action:=p_data->>'operation';arg:=p_data->'payload';expected:=p_data->'expected';b:=p_data->>'branchId';j:=keiko_private.jornada_actual(u);
  IF b IS NULL OR j->>'branchId' IS DISTINCT FROM b OR j->>'day' IS DISTINCT FROM now_day::text OR p_data->>'workDay' IS DISTINCT FROM now_day::text OR arg->>'branchId' IS DISTINCT FROM b OR jsonb_typeof(arg) IS DISTINCT FROM 'object' OR jsonb_typeof(expected) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Jornada o sede cambió; requiere revisión' USING ERRCODE='42501';END IF;
  captured:=(p_data->>'capturedAt')::timestamptz;
