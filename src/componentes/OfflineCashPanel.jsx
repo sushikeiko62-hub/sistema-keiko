@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState} from 'react';
-import {failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
+import {isPending,useEffect,useRef,useState} from 'react';
+import {isPending,failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
 import {recordOfflineAction} from '../lib/offlineActions.js';
@@ -24,7 +24,7 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    busy.current=true;
    const captured=latest.current;
    const stillActive=()=>active&&latest.current.scopeId===captured.scopeId;
-   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(x=>x.state!=='synced').map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,operation:x.data?.operation||'venta',target:x.projection?.target,error:x.error})),error});};
+   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(isPending).map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,operation:x.data?.operation||'venta',target:x.projection?.target,error:x.error})),error});};
    try{
     const journal=await loadOfflineCashJournal(captured.scope);
     if(!stillActive())return;
