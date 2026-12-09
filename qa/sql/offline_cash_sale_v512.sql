@@ -20,6 +20,7 @@ BEGIN
    RETURN prior-'request';
  END IF;
  IF EXISTS(SELECT 1 FROM keiko_private.operation_receipts r WHERE r.request_id=p_request_id) THEN RAISE EXCEPTION 'Identificador de solicitud reutilizado' USING ERRCODE='23505'; END IF;
+ PERFORM keiko_private.offline_review_guard(p_request_id,'offline_cash_sale',p_data);
  b:=p_data->>'branchId'; j:=keiko_private.jornada_actual(u);
  IF b IS NULL OR j->>'branchId' IS DISTINCT FROM b OR j->>'day' IS DISTINCT FROM p_data->>'workDay' OR p_data->>'workDay' IS DISTINCT FROM now_day::text THEN RAISE EXCEPTION 'Jornada cambió: requiere conciliación manual' USING ERRCODE='42501'; END IF;
  captured:=(p_data->>'capturedAt')::timestamptz;
