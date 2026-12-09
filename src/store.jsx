@@ -11,6 +11,12 @@ import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, selectCloudJornada, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
+import {readJournal,pendingCount} from './lib/offlineJournal';
+const offlineCashQA=import.meta.env.VITE_KEIKO_OFFLINE_QA==='true';
+async function ensureNoPendingCash(userId,branchId){
+ if(!offlineCashQA||!userId||!branchId)return;
+ if(pendingCount(await readJournal({userId,branchId})))throw Error('Hay ventas locales pendientes. Sincroniza en Ventas antes de realizar esta operación.');
+}
 import {SESSION_KEY, validarJornada, jornadaVigente, conSede, permiteOperacionJornada} from './lib/jornada';
 
 // CLAVES DE ALMACENAMIENTO: esta versión nueva usa otra clave para cargar la demo actualizada.
@@ -240,6 +246,7 @@ export function AppProvider({ children }) {
     jornadaEpoch.current++;
     const task=cloudWriteQueue.current.then(async()=>{
       if(epoch!==authEpoch.current||!cloudReadyRef.current)throw Error('Inicia sesión nuevamente.');
+      await ensureNoPendingCash(cloudOwnerRef.current?.id,jornadaRef.current?.branchId);
       const next=await selectCloudJornada(mode,branchId);
       if(epoch!==authEpoch.current)throw Error('La sesión cambió.');
       const ok=await fetchCloud();
@@ -413,6 +420,7 @@ export function AppProvider({ children }) {
       if (!cloudReadyRef.current) throw Error('Inicia sesión antes de operar.');
       const j=jornadaVigente(user,cloudDbRef.current.branches,jornadaRef.current);
       if(!permiteOperacionJornada(user,j,action,data.branchId))throw Error('Selecciona la sede de trabajo autorizada antes de operar.');
+      await ensureNoPendingCash(user?.id,j?.branchId);
       const result = await executeOperation(action, data);
       await fetchCloud();
       setCloudState(s => ({ ...s, error: '' }));
