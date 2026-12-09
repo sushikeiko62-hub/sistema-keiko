@@ -55,6 +55,16 @@ BEGIN
   END IF;
   rev:=public.keiko_finance_write(fname,fin,rev);
   receipt:=jsonb_build_object('revision',rev,'result',jsonb_build_object('operation',fname,'status','confirmed'));
+ ELSIF action='submitted_payment' THEN
+  SELECT x INTO rowitem FROM jsonb_array_elements(st->'orders') x WHERE x->>'id'=arg->>'orderId' AND x->>'branchId'=b;
+  IF rowitem IS NULL OR rowitem->>'status' IS DISTINCT FROM 'pending' OR rowitem->'version' IS DISTINCT FROM expected->'version' THEN RAISE EXCEPTION 'Comanda cambió: verifica el cobro antes de repetir';END IF;
+  SELECT x INTO cash_shift FROM jsonb_array_elements(st->'sessions') x WHERE x->>'id'=expected->>'shiftId' AND x->>'branchId'=b AND x->>'openedBy'=u::text AND x->>'closedAt' IS NULL;
+  IF cash_shift IS NULL OR captured<(cash_shift->>'openedAt')::timestamptz THEN RAISE EXCEPTION 'Caja del cobro cambió';END IF;
+  IF jsonb_typeof(arg->'payments') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Pagos inválidos';END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(arg->'payments') x WHERE x->>'method' IN ('Efectivo Bs','Pago móvil','Transferencia','Punto de venta')) THEN
+   IF expected->>'rate' IS NULL OR keiko_private.round_bs(nullif(st#>>'{settings,bsPerUsd}','')::numeric) IS DISTINCT FROM (expected->>'rate')::numeric THEN RAISE EXCEPTION 'Tasa cambió: verifica el cobro';END IF;
+  END IF;
+  receipt:=public.keiko_operate('pay_order',arg,gen_random_uuid());
  ELSIF action='open_shift' THEN
   IF expected->>'noOpenShift' IS DISTINCT FROM 'true' OR EXISTS(SELECT 1 FROM jsonb_array_elements(st->'sessions') x WHERE x->>'branchId'=b AND x->>'closedAt' IS NULL) THEN RAISE EXCEPTION 'Otra caja se abrió; requiere revisión';END IF;
  ELSIF action IN ('cash_move','close_shift') THEN
