@@ -1,11 +1,11 @@
 // Only the V5.12 cash-sale endpoint may be replayed by this pilot.
-import {mutateJournal,appendEntry,readJournal,replayJournal,scopeKey} from './offlineJournal.js';
+import {isPending,mutateJournal,appendEntry,readJournal,replayJournal,scopeKey} from './offlineJournal.js';
 import {prepareOfflineCashSale} from './offlineCashSale.js';
 
 export async function recordOfflineCashSale(input,{locks=globalThis.navigator?.locks,mutate=mutateJournal}={}){
  const e=prepareOfflineCashSale(input);
  if(!locks?.request)throw Error('Este navegador no admite bloqueo seguro entre pestañas');
- return locks.request('keiko-sync:'+scopeKey(e.scope),async()=>{await mutate(e.scope,j=>{if(j.entries.some(x=>x.state!=='synced'&&['open_shift','close_shift','submitted_payment'].includes(x.data?.operation)))throw Error('Apertura, cierre o cobro enviado pendiente: no recibas más efectivo');return appendEntry(j,e);});return e;});
+ return locks.request('keiko-sync:'+scopeKey(e.scope),async()=>{await mutate(e.scope,j=>{if(j.entries.some(x=>isPending(x)&&['open_shift','close_shift','submitted_payment'].includes(x.data?.operation)))throw Error('Apertura, cierre o cobro enviado pendiente: no recibas más efectivo');return appendEntry(j,e);});return e;});
 }
 export async function syncOfflineCashSales({scope,client,confirmed,stillActive=()=>true,locks,read,patch}){
  if(!client||typeof confirmed!=='function')throw Error('Sincronización no configurada');
