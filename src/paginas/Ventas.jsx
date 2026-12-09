@@ -10,7 +10,7 @@ import { describePayments, isBsMethod, money, moneyBs, orderSubtotal, orderTotal
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
-import {OfflineCashPanel,useOfflineCash,offlineCashQA} from '../componentes/OfflineCashPanel';
+import {OfflineCashPanel} from '../componentes/OfflineCashPanel';
 import {calcularVuelto} from '../lib/vuelto';
 import { ordenesMesaPendientes, detectarNuevosPedidosMesa, avisadorMesa } from '../lib/avisosMesa';
 
@@ -19,9 +19,8 @@ const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 function buildStoredPayments(rows,rate,totalUsd,hasVerifiedRate){try{return calcularCobroKeiko(rows,rate,totalUsd,hasVerifiedRate);}catch(e){return {error:e.message};}}
 
 export default function Sales() {
-  const { db, user, jornada, refreshCloud, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { offline, db, user, jornada, refreshCloud, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
-  const offline=useOfflineCash({enabled:offlineCashQA&&cloudConfigured,user,jornada,db,refreshCloud});
   const normalSaleBlocked=offline.enabled&&(offline.state.status!=='connected'||offline.state.pending>0);
   const [tableId, setTableId] = useState('');
   const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
