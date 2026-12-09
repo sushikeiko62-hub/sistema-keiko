@@ -35,6 +35,8 @@ import Gastos from '../paginas/Gastos';
 import MisDelivery from '../paginas/MisDelivery';
 import NominaSemanal from './NominaSemanal';
 import Respaldos from '../paginas/Respaldos';
+import OfflineOwnerReview from './OfflineOwnerReview';
+import {OfflineReview} from './OfflineCashPanel';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -250,6 +252,8 @@ export default function Shell() {
 
         <main>
           {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
+          {offline?.enabled&&offline.state.pending>0&&path!=='ventas'&&<section className="panel"><h2>Operaciones pendientes: {offline.state.pending}</h2><OfflineReview key={user.id+'-'+jornada.branchId} offline={offline}/></section>}
+          {path==='respaldos'&&<OfflineOwnerReview key={user.id} enabled={offline?.enabled} user={user}/>}
           <section className="work-branch-bar"><strong>{PANELES_CENTRALES.includes(path)?'Administración central · ambas sedes':jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&PANELES_SEDE.includes(path)&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
           {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />
