@@ -7,11 +7,11 @@ import {supabase} from '../lib/supabase';
 // Experimental feature: explicitly enabled in isolated QA only.
 export const offlineCashQA=import.meta.env.VITE_KEIKO_OFFLINE_QA==='true';
 const initial={scopeId:'',status:'checking',pending:0,error:'',entries:[]};
-export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
+export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefresh=false}){
  const [state,setState]=useState(initial);
  const scope=user?.id&&jornada?.branchId?{userId:user.id,branchId:jornada.branchId}:null;
  const scopeId=scope?JSON.stringify([scope.userId,scope.branchId]):'';
- const latest=useRef(null);latest.current={scopeId,scope,user,jornada,db,refreshCloud};
+ const latest=useRef(null);latest.current={scopeId,scope,user,jornada,db,refreshCloud,needsRefresh};
  const busy=useRef(false);
  const saveBusy=useRef(false);
  useEffect(()=>{
@@ -42,7 +42,10 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
      const result=await syncOfflineCashSales({scope:captured.scope,client:supabase,stillActive,confirmed:async()=>{if(!await captured.refreshCloud())throw Error('No se confirmó la actualización de la nube');}});
      const next=await loadOfflineCashJournal(captured.scope);
      publish(next,result.state==='connected'?'connected':result.state==='transport'?'offline':result.state==='auth'?'blocked':'conflict',result.error||'');
-    }else publish(journal,'connected');
+    }else {
+     if(captured.needsRefresh&&!await captured.refreshCloud()){publish(journal,'blocked','No se pudo recuperar la sesión online');return;}
+     publish(journal,'connected');
+    }
    }catch(e){if(stillActive())setState(s=>({...s,status:'blocked',error:e.message}));}
    finally{busy.current=false;}
   };
