@@ -214,7 +214,7 @@ export default function Sales() {
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
           </div>
-          <OfflineCashPanel offline={offline} user={user} jornada={jornada} db={db} items={items} origin={origin} tableId={tableId} onCaptured={()=>setItems([])}/>
+          <OfflineCashPanel offline={offline} user={user} jornada={jornada} db={db} items={items} origin={origin} tableId={tableId} customer={customer} address={address} phone={phone} onCaptured={()=>{setItems([]);setTableId('');setCustomer('');setAddress('');setPhone('');}}/>
           <button className="btn primary full" disabled={!items.length||normalSaleBlocked} onClick={orderSubmit}>Crear comanda</button>
 
           <div className="panel-header lower">
