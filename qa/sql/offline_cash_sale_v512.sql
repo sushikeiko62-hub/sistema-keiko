@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION public.keiko_offline_cash_sale(p_data jsonb,p_request
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
  u uuid:=auth.uid(); p public.profiles%ROWTYPE; st jsonb; rev bigint;
- b text; j jsonb; shift jsonb; captured timestamptz; items jsonb; rowitem jsonb; product jsonb;
+ b text; j jsonb; shift jsonb; captured timestamptz; origin text; table_id text; items jsonb; rowitem jsonb; product jsonb;
  q jsonb; total numeric:=0; rate numeric; uses_bs boolean; prior jsonb; result jsonb;
  created jsonb; paid jsonb; oid text; actual jsonb; now_day date:=(now() AT TIME ZONE 'America/Caracas')::date;
 BEGIN
@@ -29,6 +29,10 @@ BEGIN
  IF shift IS NULL OR captured<(shift->>'openedAt')::timestamptz THEN RAISE EXCEPTION 'Caja cambió: requiere conciliación manual'; END IF;
  IF jsonb_typeof(p_data->'items') IS DISTINCT FROM 'array' OR jsonb_typeof(p_data->'payments') IS DISTINCT FROM 'array' OR jsonb_array_length(p_data->'payments') NOT BETWEEN 1 AND 8 THEN RAISE EXCEPTION 'Venta incompleta'; END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_data->'payments') x WHERE coalesce(x->>'method','') NOT IN ('Efectivo Bs','Efectivo USD')) THEN RAISE EXCEPTION 'Pago no permitido sin verificación online'; END IF;
+ origin:=coalesce(p_data->>'origin','local');table_id:=nullif(p_data->>'tableId','');
+ IF origin NOT IN ('local','delivery') THEN RAISE EXCEPTION 'Origen inválido';END IF;
+ IF table_id IS NOT NULL AND (origin<>'local' OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'tables','[]')) t WHERE t->>'id'=table_id AND t->>'active'='true' AND coalesce(t->>'branchId','central')=b)) THEN RAISE EXCEPTION 'Mesa cambió o no pertenece a la sede';END IF;
+ IF origin='delivery' AND (length(btrim(coalesce(p_data->>'customer',''))) NOT BETWEEN 1 AND 100 OR length(btrim(coalesce(p_data->>'address',''))) NOT BETWEEN 1 AND 300 OR length(btrim(coalesce(p_data->>'phone',''))) NOT BETWEEN 1 AND 40) THEN RAISE EXCEPTION 'Datos de delivery inválidos';END IF;
  items:=keiko_private.canonical_cart(st->'products',p_data->'items');
  FOR rowitem IN SELECT value FROM jsonb_array_elements(p_data->'items') LOOP
    SELECT x INTO product FROM jsonb_array_elements(st->'products') x WHERE x->>'id'=rowitem->>'productId' AND x->>'available'='true';
@@ -42,7 +46,7 @@ BEGIN
  IF uses_bs AND (rate IS NULL OR rate<=0 OR rate IS DISTINCT FROM (q->>'rate')::numeric OR st#>>'{settings,bcvRateMeta,moneda}' IS DISTINCT FROM 'EUR' OR coalesce(st#>>'{settings,bcvRateMeta,consultadoEn}','')='' OR (st#>>'{settings,bcvRateMeta,consultadoEn}')::timestamptz<captured-interval '24 hours') THEN RAISE EXCEPTION 'Tasa cambió o venció: requiere revisión'; END IF;
  actual:=keiko_private.cobro_keiko(p_data->'payments',rate,total/100);
  IF (SELECT coalesce(sum((x->>'changeBs')::numeric),0) FROM jsonb_array_elements(actual->'payments') x) IS DISTINCT FROM (q->>'changeBs')::numeric OR (SELECT coalesce(sum((x->>'changeUsd')::numeric),0)*100 FROM jsonb_array_elements(actual->'payments') x) IS DISTINCT FROM (q->>'changeUsdCents')::numeric THEN RAISE EXCEPTION 'Vuelto cambió: requiere revisión'; END IF;
- created:=public.keiko_operate('create_order',jsonb_build_object('branchId',b,'origin','local','items',p_data->'items'),gen_random_uuid());
+ created:=public.keiko_operate('create_order',jsonb_build_object('branchId',b,'origin',origin,'tableId',table_id,'customer',CASE WHEN origin='delivery' THEN p_data->>'customer' ELSE '' END,'address',CASE WHEN origin='delivery' THEN p_data->>'address' ELSE '' END,'phone',CASE WHEN origin='delivery' THEN p_data->>'phone' ELSE '' END,'items',p_data->'items'),gen_random_uuid());
  oid:=created#>>'{result,id}';
  paid:=public.keiko_operate('pay_order',jsonb_build_object('branchId',b,'orderId',oid,'payments',p_data->'payments'),gen_random_uuid());
  actual:=(paid->'result')||jsonb_build_object('offlineCapturedAt',captured,'offlineRequestId',p_request_id,'offlineShiftId',shift->>'id');
