@@ -1,0 +1,51 @@
+BEGIN;
+UPDATE public.keiko_app_state SET payload=payload||jsonb_build_object('orders','[]'::jsonb,'sessions',jsonb_build_array(jsonb_build_object('id','sa','branchId','central','openedBy','00000000-0000-4000-8000-000000000002','openedAt',now()-interval '1 hour','openingBs',0,'openingUsd',35,'movements','[]'::jsonb))) WHERE id='primary';
+SELECT set_config('keiko.qa.review_request',jsonb_build_object('userId','00000000-0000-4000-8000-000000000002','branchId','central','sessionId','sa','workDay',(now() AT TIME ZONE 'America/Caracas')::date,'capturedAt',now(),'items','[{"productId":"p","qty":2,"priceCents":1000}]'::jsonb,'payments','[{"method":"Efectivo USD","amountEntered":25}]'::jsonb,'quote','{"totalCents":2000,"rate":null,"changeBs":0,"changeUsdCents":500}'::jsonb)::text,true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000012"}',true);
+DO $$ DECLARE r jsonb:=current_setting('keiko.qa.review_request')::jsonb;id uuid:='60000000-0000-4000-8000-000000000001';id2 uuid:='60000000-0000-4000-8000-000000000002';v jsonb;blocked boolean:=false;BEGIN
+ v:=public.keiko_offline_review_submit(id,'offline_cash_sale',r,'QA conflicto');
+ IF v->>'state'<>'open' THEN RAISE EXCEPTION 'No abrió caso';END IF;
+ PERFORM public.keiko_offline_review_submit(id,'offline_cash_sale',r,'QA conflicto');
+ BEGIN PERFORM public.keiko_offline_cash_sale(r,id);EXCEPTION WHEN raise_exception THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Caso abierto se ejecutó';END IF;
+ blocked:=false;
+ BEGIN PERFORM public.keiko_offline_review_decide(id,'retry_allowed','Motivo de prueba','');EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Cajera decidió caso';END IF;
+ blocked:=false;
+ BEGIN PERFORM public.keiko_offline_review_list();EXCEPTION WHEN insufficient_privilege THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Cajera consultó lista del dueño';END IF;
+ blocked:=false;
+ BEGIN PERFORM public.keiko_offline_review_submit(id,'offline_cash_sale',jsonb_set(r,'{quote,totalCents}','2001'),'QA alterado');EXCEPTION WHEN unique_violation THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Caso mutable';END IF;
+ PERFORM public.keiko_offline_review_submit(id2,'offline_cash_sale',r,'QA conciliación externa');
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","session_id":"00000000-0000-4000-8000-000000000011"}',true);
+DO $$ DECLARE v jsonb;BEGIN
+ v:=public.keiko_offline_review_list();
+ IF jsonb_array_length(v)<>2 THEN RAISE EXCEPTION 'Falta caso';END IF;
+ PERFORM public.keiko_offline_review_decide('60000000-0000-4000-8000-000000000001','retry_allowed','Causa corregida en QA','');
+ PERFORM public.keiko_offline_review_decide('60000000-0000-4000-8000-000000000002','manual_resolved','Conciliación QA documentada','QA-RECIBO-001');
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000012"}',true);
+DO $$ DECLARE r jsonb:=current_setting('keiko.qa.review_request')::jsonb;id uuid:='60000000-0000-4000-8000-000000000001';id2 uuid:='60000000-0000-4000-8000-000000000002';v jsonb;blocked boolean:=false;BEGIN
+ v:=public.keiko_offline_review_status(id,'offline_cash_sale',r);
+ IF v->>'state'<>'retry_allowed' THEN RAISE EXCEPTION 'Decisión no visible';END IF;
+ PERFORM public.keiko_offline_cash_sale(r,id);
+ v:=public.keiko_offline_review_status(id,'offline_cash_sale',r);
+ IF v->>'state'<>'posted' THEN RAISE EXCEPTION 'Recibo no detectado';END IF;
+ v:=public.keiko_offline_review_status(id2,'offline_cash_sale',r);
+ IF v->>'state'<>'manual_resolved' OR v->>'evidence'<>'QA-RECIBO-001' THEN RAISE EXCEPTION 'Resolución sin evidencia';END IF;
+ BEGIN PERFORM public.keiko_offline_cash_sale(r,id2);EXCEPTION WHEN raise_exception THEN blocked:=true;END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Se ejecutó caso conciliado';END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT jsonb_array_length(payload->'orders') FROM public.keiko_app_state WHERE id='primary')<>1 THEN RAISE EXCEPTION 'Revisión alteró las ventas';END IF;
+ IF (SELECT count(*) FROM keiko_private.offline_review_cases)<>2 THEN RAISE EXCEPTION 'Caso duplicado';END IF;
+ RAISE NOTICE 'PASS: revisión del dueño, aislamiento de permisos, reintento y cierre manual sin duplicar ventas';
+END $$;
+ROLLBACK;
