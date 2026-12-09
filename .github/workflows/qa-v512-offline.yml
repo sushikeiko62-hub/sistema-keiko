@@ -46,3 +46,20 @@ jobs:
           sed '/^CREATE OR REPLACE FUNCTION public.keiko_operator_snapshot()/,$d' qa/sql/comandas_v510.sql | psql -X -v ON_ERROR_STOP=1
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_cash_sale_v512.sql
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_cash_sale_v512.sql
+  offline-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Probar almacenamiento real y reconexión simulada sin producción
+        run: |
+          VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= VITE_KEIKO_OFFLINE_QA=true npm run dev -- --port 4174 --strictPort > /tmp/keiko-offline.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4174/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-cash.mjs
