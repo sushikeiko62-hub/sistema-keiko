@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {failureKind,pendingCount} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
+import {recordOfflineAction} from '../lib/offlineActions.js';
 import {supabase} from '../lib/supabase';
 
 // Experimental feature: explicitly enabled in isolated QA only.
@@ -23,7 +24,7 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    busy.current=true;
    const captured=latest.current;
    const stillActive=()=>active&&latest.current.scopeId===captured.scopeId;
-   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(x=>x.state!=='synced').map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,error:x.error})),error});};
+   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(x=>x.state!=='synced').map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,operation:x.data?.operation||'venta',target:x.projection?.target,error:x.error})),error});};
    try{
     const journal=await loadOfflineCashJournal(captured.scope);
     if(!stillActive())return;
@@ -66,7 +67,16 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    return e;
   }finally{saveBusy.current=false;}
  };
- return {enabled,state:state.scopeId===scopeId?state:initial,capture};
+ const captureAction=async(action,data)=>{
+  if(!enabled||!scope||state.scopeId!==scopeId||state.status!=='offline'||saveBusy.current||busy.current||needsRefresh)throw Error('No está disponible el registro local de esta operación');
+  saveBusy.current=true;
+  try{
+   const e=await recordOfflineAction({user,jornada,db,action,data,requestId:crypto.randomUUID()});
+   setState(s=>({...s,pending:s.pending+1,entries:[...s.entries,{id:e.id,createdAt:e.createdAt,state:e.state,operation:action,target:e.projection.target}]}));
+   return e;
+  }finally{saveBusy.current=false;}
+ };
+ return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction};
 }
 export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,onCaptured}){
  const [usd,setUsd]=useState(''),[bs,setBs]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false);
@@ -78,7 +88,7 @@ export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,o
  const label={checking:'Comprobando nube',connected:'Conectado a la nube',offline:'Sin conexión a Supabase',syncing:'Sincronizando',conflict:'Revisión requerida',blocked:'Sesión o almacenamiento no disponible'}[state.status]||state.status;
  return <section className="notice compact" aria-label="Sincronización de ventas de prueba">
   <strong>{label} · {state.pending} pendientes</strong>
-  <small>Modo experimental QA: solo ventas nuevas de mostrador en efectivo. No confirma pagos bancarios ni envía a cocina hasta sincronizar.</small>
+  <small>Modo experimental QA: ventas nuevas de mostrador en efectivo. No confirma pagos bancarios ni envía nuevas ventas a cocina hasta sincronizar. Si un cobro anterior perdió su respuesta, compruébalo antes de volver a registrarlo.</small>
   {state.error&&<p role="status">{state.error}</p>}
   {state.status==='offline'&&origin==='local'&&!tableId&&<div>
    <label>Efectivo USD recibido<input type="number" min="0.01" step="0.01" value={usd} onChange={e=>setUsd(e.target.value)}/></label>
