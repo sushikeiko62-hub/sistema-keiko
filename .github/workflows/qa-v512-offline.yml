@@ -46,6 +46,8 @@ jobs:
           sed '/^CREATE OR REPLACE FUNCTION public.keiko_operator_snapshot()/,$d' qa/sql/comandas_v510.sql | psql -X -v ON_ERROR_STOP=1
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_cash_sale_v512.sql
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_cash_sale_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_action_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_action_v512.sql
   offline-browser:
     runs-on: ubuntu-24.04
     steps:
@@ -63,3 +65,11 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4174/ >/dev/null && break; sleep 1; done
           node qa/browser/offline-cash.mjs
+      - name: Compilar y verificar arranque sin conexión
+        run: |
+          VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= VITE_KEIKO_OFFLINE_QA=true npm run build
+          npm run preview -- --port 4175 --strictPort > /tmp/keiko-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4175/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-shell.mjs
