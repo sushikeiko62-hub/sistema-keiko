@@ -6,7 +6,7 @@ import {supabase} from '../lib/supabase';
 
 // Experimental feature: explicitly enabled in isolated QA only.
 export const offlineCashQA=import.meta.env.VITE_KEIKO_OFFLINE_QA==='true';
-const initial={status:'checking',pending:0,error:'',entries:[]};
+const initial={scopeId:'',status:'checking',pending:0,error:'',entries:[]};
 export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
  const [state,setState]=useState(initial);
  const scope=user?.id&&jornada?.branchId?{userId:user.id,branchId:jornada.branchId}:null;
@@ -17,13 +17,13 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
  useEffect(()=>{
   if(!enabled||!scopeId||!supabase)return;
   let active=true;
-  setState(initial);
+  setState({...initial,scopeId});
   const tick=async()=>{
    if(!active||busy.current||saveBusy.current)return;
    busy.current=true;
    const captured=latest.current;
    const stillActive=()=>active&&latest.current.scopeId===captured.scopeId;
-   const publish=(journal,status,error='')=>{if(stillActive())setState({status,pending:pendingCount(journal),entries:journal.entries.filter(x=>x.state!=='synced').map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,error:x.error})),error});};
+   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(x=>x.state!=='synced').map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,error:x.error})),error});};
    try{
     const journal=await loadOfflineCashJournal(captured.scope);
     if(!stillActive())return;
@@ -53,7 +53,7 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
   return ()=>{active=false;clearInterval(timer);window.removeEventListener('online',tick);window.removeEventListener('offline',tick);};
  },[enabled,scopeId]);
  const capture=async(items,payments)=>{
-  if(!enabled||!scope||state.status!=='offline'||saveBusy.current||busy.current)throw Error('No está disponible la captura sin conexión');
+  if(!enabled||!scope||state.scopeId!==scopeId||state.status!=='offline'||saveBusy.current||busy.current)throw Error('No está disponible la captura sin conexión');
   saveBusy.current=true;
   try{
    const input={user,jornada,db,items,payments,requestId:crypto.randomUUID()};
@@ -63,7 +63,7 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud}){
    return e;
   }finally{saveBusy.current=false;}
  };
- return {enabled,state,capture};
+ return {enabled,state:state.scopeId===scopeId?state:initial,capture};
 }
 export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,onCaptured}){
  const [usd,setUsd]=useState(''),[bs,setBs]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false);
