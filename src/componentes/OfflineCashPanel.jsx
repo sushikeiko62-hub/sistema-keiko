@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
-import {isPending,failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
+import {isPending,firstPending,failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
 import {recordOfflineAction} from '../lib/offlineActions.js';
+import {reviewPending} from '../lib/offlineReview.js';
 import {supabase} from '../lib/supabase';
 
 // Experimental feature: explicitly enabled in isolated QA only.
@@ -24,11 +25,15 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    busy.current=true;
    const captured=latest.current;
    const stillActive=()=>active&&latest.current.scopeId===captured.scopeId;
-   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(isPending).map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,operation:x.data?.operation||'venta',target:x.projection?.target,error:x.error})),error});};
+   const publish=(journal,status,error='')=>{if(stillActive())setState({scopeId:captured.scopeId,status,pending:pendingCount(journal),entries:journal.entries.filter(isPending).map(x=>({id:x.id,createdAt:x.createdAt,state:x.state,totalCents:x.data?.quote?.totalCents,operation:x.data?.operation||'venta',target:x.projection?.target,error:x.error,reviewState:x.reviewState})),error});};
    try{
-    const journal=await loadOfflineCashJournal(captured.scope);
+    let journal=await loadOfflineCashJournal(captured.scope);
     if(!stillActive())return;
-    if(journal.entries.some(x=>x.state==='conflict')){publish(journal,'conflict','Revisión manual requerida. No repitas el cobro.');return;}
+    if(firstPending(journal)?.state==='conflict'){
+     try{journal=await reviewPending({scope:captured.scope,client:supabase,stillActive,refreshCloud:captured.refreshCloud});}
+     catch(e){publish(journal,'conflict','Revisión pendiente: '+e.message);return;}
+     if(firstPending(journal)?.state==='conflict'){publish(journal,'conflict','Revisión manual requerida. No repitas el cobro.');return;}
+    }
     let check;
     try{
      const {data,error,status}=await supabase.rpc('keiko_operator_snapshot');
@@ -81,6 +86,14 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
   saveBusy.current=true;
   try{await retryConflict(scope,id);setState(s=>({...s,status:'checking',error:''}));}finally{saveBusy.current=false;}
  };
+ const submitReview=async(id)=>{
+  if(!enabled||!scope||busy.current||saveBusy.current||state.entries[0]?.id!==id||state.entries[0]?.state!=='conflict')throw Error('No se puede enviar la revisión ahora');
+  const current=scopeId;saveBusy.current=true;
+  try{
+   await reviewPending({scope,client:supabase,submit:true,refreshCloud,stillActive:()=>latest.current.scopeId===current});
+   if(latest.current.scopeId===current)setState(s=>({...s,status:'checking'}));
+  }finally{saveBusy.current=false;}
+ };
  const backup=async(passphrase)=>{
   if(!enabled||!user?.id)throw Error('Inicia sesión');
   const identity=user.id;
@@ -100,7 +113,7 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
    return count;
   }finally{saveBusy.current=false;}
  };
- return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction,retry,backup,restore};
+ return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction,retry,backup,restore,submitReview};
 }
 export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,onCaptured}){
  const [usd,setUsd]=useState(''),[bs,setBs]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false);
@@ -138,7 +151,9 @@ export function OfflineReview({offline}){
  const first=offline.state.entries[0];
  const run=async(fn)=>{if(busy)return;setBusy(true);setMsg('');try{await fn();}catch(e){setMsg(e.message);}finally{setBusy(false);}};
  return <div>
- {first?.state==='conflict'&&<button type="button" className="btn muted" disabled={busy} onClick={()=>{if(window.confirm('¿Ya revisaste el conflicto? Se reintentará la misma operación sin cambiar datos ni repetir el cobro.'))void run(()=>offline.retry(first.id));}}>Reintentar operación original</button>}
+ {first?.state==='conflict'&&<p role="status">Operación {first.id}: {first.error||'Revisión requerida'}</p>}
+ {first?.state==='conflict'&&first.reviewState!=='open'&&<button type="button" className="btn muted" disabled={busy} onClick={()=>void run(async()=>{await offline.submitReview(first.id);setMsg('Operación enviada a conciliación. No repitas el cobro.');})}>Enviar a revisión del dueño</button>}
+ {first?.state==='conflict'&&first.reviewState!=='open'&&<button type="button" className="btn muted" disabled={busy} onClick={()=>{if(window.confirm('¿Ya revisaste el conflicto? Se reintentará la misma operación sin cambiar datos ni repetir el cobro.'))void run(()=>offline.retry(first.id));}}>Reintentar operación original</button>}
  <details><summary>Respaldo cifrado de operaciones pendientes de mi cuenta</summary><label>Clave de respaldo (mínimo 12 caracteres)<input type="password" autoComplete="new-password" value={pass} onChange={e=>setPass(e.target.value)}/></label><button type="button" className="btn muted" disabled={busy||pass.length<12} onClick={()=>void run(async()=>{try{await offline.backup(pass);setMsg('Respaldo generado. Conserva la clave en un lugar seguro.');}finally{setPass('');}})}>Exportar respaldo cifrado</button><label>Recuperar respaldo de mi cuenta y sede<input type="file" accept="application/json,.json" onChange={e=>setFile(e.target.files?.[0]||null)}/></label><button type="button" className="btn muted" disabled={busy||!file||pass.length<12} onClick={()=>void run(async()=>{try{const n=await offline.restore(file,pass);setMsg(n+' operaciones recuperadas para revisión.');}finally{setPass('');setFile(null);}})}>Recuperar respaldo cifrado</button><p className="help">No borra ni confirma operaciones. La revisión de caja sigue siendo necesaria.</p></details>
  {msg&&<p role="status">{msg}</p>}
  </div>;
