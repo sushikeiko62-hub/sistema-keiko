@@ -1,5 +1,5 @@
 // Capture only actions whose authority and preconditions can be rechecked on the server.
-import {newEntry,mutateJournal,appendEntry,scopeKey} from './offlineJournal.js';
+import {isPending,newEntry,mutateJournal,appendEntry,scopeKey} from './offlineJournal.js';
 import {fechaVenezuela} from './corteDelivery.js';
 import {redondearBs} from './redondeoBs.js';
 import {financeEnvelope,offlineFinanceActions} from './offlineFinance.js';
@@ -51,8 +51,8 @@ export async function recordOfflineAction(input,{locks=globalThis.navigator?.loc
  if(!locks?.request)throw Error('Bloqueo seguro no disponible');
  return locks.request('keiko-sync:'+scopeKey(e.scope),async()=>{
   await mutate(e.scope,j=>{
-   if(j.entries.some(x=>x.state!=='synced'&&['close_shift','open_shift','submitted_payment'].includes(x.data?.operation)))throw Error('Hay una apertura, cierre o cobro enviado pendiente. Espera confirmación antes de seguir.');
-   if(e.projection.target&&j.entries.some(x=>x.state!=='synced'&&x.projection?.target===e.projection.target))throw Error('Esta comanda ya tiene un cambio pendiente. No lo repitas.');
+   if(j.entries.some(x=>isPending(x)&&['close_shift','open_shift','submitted_payment'].includes(x.data?.operation)))throw Error('Hay una apertura, cierre o cobro enviado pendiente. Espera confirmación antes de seguir.');
+   if(e.projection.target&&j.entries.some(x=>isPending(x)&&x.projection?.target===e.projection.target))throw Error('Esta comanda ya tiene un cambio pendiente. No lo repitas.');
    return appendEntry(j,e);
   });
   return e;
