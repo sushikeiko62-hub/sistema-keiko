@@ -7,7 +7,7 @@ import { Activity, ClipboardList, Package } from 'lucide-react';
 import { uid, useApp, stockOf, changeStock } from '../store';
 import { Heading, Stat, Empty } from '../componentes/Comunes';
 export default function Branch() {
-    const { db, user, jornada, update, cloudConfigured, operate } = useApp();
+    const { offline, db, user, jornada, update, cloudConfigured, operate } = useApp();
     const [notice,setNotice] = useState('');
     const [ingredientId, setIngredientId] = useState(db.ingredients[0]?.id || '');
     const [qty, setQty] = useState('');
@@ -72,7 +72,7 @@ export default function Branch() {
                 alert('Stock insuficiente');
                 return;
             }
-              if (cloudConfigured) { try { await operate('stock_move',{ingredientId,quantity:Number(qty),kind,reason,branchId:activeBranch});setQty('');setNotice('Movimiento guardado en la nube.'); } catch(e){setNotice(e.message);} return; }
+              if (cloudConfigured) { try { const payload={ingredientId,quantity:Number(qty),kind,reason,branchId:activeBranch};const pending=offline?.enabled&&offline.state.status==='offline';if(pending)await offline.captureAction('stock_move',payload);else await operate('stock_move',payload);setQty('');setNotice(pending?'Movimiento guardado localmente; inventario aún no conciliado.':'Movimiento guardado en la nube.'); } catch(e){setNotice(e.message);} return; }
               update(s => {
                 changeStock(s,ingredientId,activeBranch,delta);
                 s.stockMovements.unshift({ id: uid(), at: new Date().toISOString(), ingredientId, qty: delta, reason:kind==='merma'?'Merma: '+reason:reason, type:kind, by: user.name, branchId:activeBranch });
