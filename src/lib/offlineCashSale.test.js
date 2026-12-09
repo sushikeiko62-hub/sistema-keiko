@@ -34,3 +34,12 @@ test('a conflict blocks later queued work without deleting it',async()=>{
  const args={scope,locks:{request:async(_k,fn)=>fn()},read:async()=>j,patch:async(_s,id,p)=>{j=replaceEntry(j,id,p);},send:async()=>{sends++;throw Error('Precio cambió');},confirmed:async()=>{}};
  assert.equal((await replayJournal(args)).state,'conflict');assert.equal((await replayJournal(args)).state,'conflict');assert.equal(sends,1);assert.deepEqual(j.entries.map(x=>x.state),['conflict','pending']);
 });
+
+test('offline table and prepaid direct delivery retain correct origin and validate branch',()=>{
+ const f=fixture();f.db.tables=[{id:'t',active:true,branchId:'central'},{id:'foreign',active:true,branchId:'other'}];
+ const t=prepareOfflineCashSale({...f,details:{origin:'local',tableId:'t'}});
+ assert.equal(t.data.tableId,'t');assert.equal(t.data.origin,'local');
+ assert.throws(()=>prepareOfflineCashSale({...f,details:{origin:'local',tableId:'foreign'}}),/Mesa/);
+ const d=prepareOfflineCashSale({...f,details:{origin:'delivery',customer:'QA',address:'Dirección QA',phone:'000000'}});assert.equal(d.data.origin,'delivery');assert.equal(d.data.tableId,null);assert.equal(d.data.customer,'QA');
+ assert.throws(()=>prepareOfflineCashSale({...f,details:{origin:'delivery'}}),/Completa/);
+});
