@@ -8,7 +8,7 @@ import {guardarRemuneracion,guardarAdelanto,vistaNominaSemanal,liquidarNominaSem
 const cents=n=>Math.round(Number(n)*100);
 const methods=['Efectivo Bs','Pago móvil','Transferencia','Punto de venta'];
 export default function NominaSemanal({vista='todo'}){
- const {db,user,jornada,financeWrite}=useApp();
+ const {offline,db,user,jornada,financeWrite}=useApp();
  const global=jornada?.mode==='admin';
  const branch=global?null:db.settings.activeBranchId;
  const [cashBranch,setCashBranch]=useState('');
@@ -25,7 +25,7 @@ export default function NominaSemanal({vista='todo'}){
  const balances=id=>rowsFor(id).reduce((t,a)=>({given:t.given+Number(a.amount||0),pending:t.pending+Number(a.balance||0)}),{given:0,pending:0});
  let preview=null,error='';
  if(emp?.payMode==='salary'&&!paid){try{preview=vistaNominaSemanal(db,emp.id,{absentDays:Number(absent),advanceCents:cents(deduction)});}catch(e){error=e.message;}}
- const run=async(action,data,fn,msg)=>{if(busy)return;setBusy(true);setNotice('');try{if(!await financeWrite(action,data,fn))throw Error('No se confirmó el guardado.');setNotice(msg);}catch(e){setNotice(e.message);}finally{setBusy(false);}};
+ const run=async(action,data,fn,msg)=>{if(busy)return;setBusy(true);setNotice('');try{const local=offline?.enabled&&offline.state.status==='offline';if(local){if(!window.confirm('Confirma que el efectivo indicado ya se entregó. Se guardará pendiente de conciliación.'))return;await offline.captureAction('finance_'+action,{branchId:jornada?.branchId,financeData:data});setNotice('Guardada localmente; pendiente de conciliación. No repitas el pago.');}else{if(!await financeWrite(action,data,fn))throw Error('No se confirmó el guardado.');setNotice(msg);}}catch(e){setNotice(e.message);}finally{setBusy(false);}};
  if(vista==='nomina'?!canPayroll:vista==='vales'?!canAdvances:!canPayroll&&!canAdvances)return null;
  return <section className="panel"><h2>{vista==='vales'?'Vales y adelantos':vista==='nomina'?'Nómina semanal':'Nómina semanal y vales'}</h2><p className="help">{vista==='vales'?'Registra adelantos y consulta los saldos que se descuentan en nómina.':'Pago semanal al cierre de la semana. Los repartidores se liquidan por separado en Delivery, cada tres días.'}</p>
  {vista!=='vales'&&canPayroll&&<section><label>Semana de nómina (AAAA-SNN)<input value={period} onChange={e=>setPeriod(e.target.value)} placeholder="2026-S49"/></label><div className="row"><strong>{employees.filter(e=>pagoPeriodo(db.payroll,e.id,period)).length} pagados</strong><span>{employees.filter(e=>e.payMode==='salary'&&!pagoPeriodo(db.payroll,e.id,period)).length} pendientes</span></div><div style={{overflowX:'auto'}}><table style={{width:'100%',minWidth:480}}><thead><tr><th>Empleado</th><th>Salario</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{employees.map(e=>{const p=pagoPeriodo(db.payroll,e.id,period);return <tr key={e.id}><th scope="row">{e.name}</th><td>{e.payCurrency==='USD'?money(Number(e.salaryCents||0)/100):moneyBs(Number(e.salaryBs||0))}</td><td>{p?'Pagado':e.payMode==='salary'?'Pendiente':'Configurar'}</td><td><button className="btn muted" onClick={()=>selectEmployee(e.id)}>{p?'Ver pago':e.payMode==='salary'?'Preparar pago':'Configurar'}</button></td></tr>})}</tbody></table></div></section>}

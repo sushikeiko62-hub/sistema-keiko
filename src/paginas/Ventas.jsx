@@ -10,6 +10,7 @@ import { describePayments, isBsMethod, money, moneyBs, orderSubtotal, orderTotal
 import { hayTasaVerificada, tasaPuedeEstarDesactualizada } from '../servicios/tasaBCV';
 import { Heading, Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import Autorizacion from '../componentes/Autorizacion';
+import {OfflineCashPanel} from '../componentes/OfflineCashPanel';
 import {calcularVuelto} from '../lib/vuelto';
 import { ordenesMesaPendientes, detectarNuevosPedidosMesa, avisadorMesa } from '../lib/avisosMesa';
 
@@ -18,8 +19,9 @@ const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 function buildStoredPayments(rows,rate,totalUsd,hasVerifiedRate){try{return calcularCobroKeiko(rows,rate,totalUsd,hasVerifiedRate);}catch(e){return {error:e.message};}}
 
 export default function Sales() {
-  const { db, user, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
+  const { offline, db, user, jornada, refreshCloud, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
+  const normalSaleBlocked=offline.enabled&&(offline.state.status!=='connected'||offline.state.pending>0);
   const [tableId, setTableId] = useState('');
   const [origin,setOrigin]=useState('local'),[customer,setCustomer]=useState(''),[address,setAddress]=useState(''),[phone,setPhone]=useState('');
   const [route,setRoute]=useState('normal'),[routeFee,setRouteFee]=useState('0'),[routeReason,setRouteReason]=useState(''),[collectUsd,setCollectUsd]=useState(true);
@@ -79,6 +81,7 @@ export default function Sales() {
 
   const orderSubmit = async () => {
     if (!items.length) return;
+    if(normalSaleBlocked){setMsg('Resuelve o sincroniza las ventas locales antes de crear comandas online.');return;}
     try {
       if(origin==='delivery'&&(!customer.trim()||!address.trim()||!phone.trim()))throw Error('Completa cliente, dirección y teléfono.');
       const o = await submitOrder(items, origin, origin==='local'?tableId||undefined:undefined,customer.trim(),address.trim(),phone.trim());
@@ -107,6 +110,7 @@ export default function Sales() {
   };
   const pay = async () => {
     if (!current||edit||savingEdit) return;
+    if(normalSaleBlocked){setMsg('No repitas cobros mientras haya ventas locales pendientes.');return;}
     const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
       setMsg(built.error);
@@ -210,7 +214,8 @@ export default function Sales() {
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
           </div>
-          <button className="btn primary full" disabled={!items.length} onClick={orderSubmit}>Crear comanda</button>
+          <OfflineCashPanel offline={offline} user={user} jornada={jornada} db={db} items={items} origin={origin} tableId={tableId} customer={customer} address={address} phone={phone} onCaptured={()=>{setItems([]);setTableId('');setCustomer('');setAddress('');setPhone('');}}/>
+          <button className="btn primary full" disabled={!items.length||normalSaleBlocked} onClick={orderSubmit}>Crear comanda</button>
 
           <div className="panel-header lower">
             <h2>Pendientes</h2>

@@ -2,7 +2,7 @@
 # Compila la aplicación React + Vite y publica la carpeta resultante.
 [build]
   # QA: no publicar esta rama ni su preview durante las pruebas.
-  ignore = "test \"$BRANCH\" = \"feature/ventas-autorizaciones-descuentos-qa\""
+  ignore = "test \"$BRANCH\"  = \"feature/ventas-autorizaciones-descuentos-qa\" || test \"$BRANCH\" = \"v512-offline-qa\""
   command = "npm run build"
   publish = "dist"
 

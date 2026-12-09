@@ -35,6 +35,8 @@ import Gastos from '../paginas/Gastos';
 import MisDelivery from '../paginas/MisDelivery';
 import NominaSemanal from './NominaSemanal';
 import Respaldos from '../paginas/Respaldos';
+import OfflineOwnerReview from './OfflineOwnerReview';
+import {OfflineReview} from './OfflineCashPanel';
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -128,7 +130,7 @@ function SeleccionJornada({user,branches,seleccionarJornada,logout}){
  return <div className="login-screen"><div className="login-card"><img src={logoKeiko} alt="Keiko Sushi CCS" className="login-logo"/><h1>Selecciona tu sede</h1><p>¿En qué sede trabajas hoy?</p><label>Sede de trabajo<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Selecciona sede autorizada</option>{options.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label><button className="btn primary full" disabled={!branch||busy} onClick={()=>confirm('worker',branch)}>Confirmar sede</button>{esAdministrador(user)&&<button className="btn muted full" disabled={busy} onClick={()=>confirm('admin')}>Administrador · sin sede</button>}{!options.length&&<p className="error">No hay una sede activa autorizada. Contacta al dueño.</p>}{error&&<p className="error">{error}</p>}<button className="btn muted full" onClick={logout}>Cerrar sesión</button></div></div>;
 }
 export default function Shell() {
-  const { db, user, logout, jornada, seleccionarJornada, bcvStatus, cloudConfigured, cloudState } = useApp();
+  const { offline, db, user, logout, jornada, seleccionarJornada, bcvStatus, cloudConfigured, cloudState } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(()=>window.innerWidth>900);
   const [branchBusy,setBranchBusy]=useState(false),[branchError,setBranchError]=useState('');
   const changeBranch=async(id)=>{if(branchBusy)return;setBranchBusy(true);setBranchError('');try{await seleccionarJornada('admin',id||null);}catch(e){setBranchError(e.message);}finally{setBranchBusy(false);}};
@@ -162,6 +164,7 @@ export default function Shell() {
   if(!jornada)return <SeleccionJornada key={user.id} user={user} branches={db.branches} seleccionarJornada={seleccionarJornada} logout={logout}/>;
 
   const path = location.pathname.split('/')[1] || 'principal';
+  if(offline?.enabled&&!cloudState.ready&&user.role==='cashier'&&path!=='ventas')return <Navigate to="/ventas" replace/>;
   if(path==='proveedores')return <Navigate to={canAccess(user,'gastos')?'/gastos':'/principal'} replace/>;
   if (path !== 'mi-cuenta' && path!=='sin-acceso' && !canAccess(user, path)) {
     return <Navigate to={'/' + (nav.find(n => canAccess(user,n.id))?.id || 'sin-acceso')} replace />;
@@ -238,7 +241,7 @@ export default function Shell() {
             <span className="header-rate" title={db.settings.bcvRateMeta?.fuente || 'Tasa aún no sincronizada'}>
               Euro BCV: {hayTasaVerificada(db.settings) ? moneyBs(db.settings.bsPerUsd) : bcvStatus === 'consultando' ? 'Consultando...' : 'Sin tasa'}
             </span>
-            <span className="online"><i /> {cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · ' + (user?.name || 'Usuario')) : 'Demostración local'}</span>
+            <span className="online"><i /> {offline?.enabled&&jornada?.branchId?({checking:'Comprobando nube',connected:'Nube conectada',offline:'Sin conexión',syncing:'Sincronizando',conflict:'Revisión requerida',blocked:'Sincronización bloqueada'}[offline.state.status]+' · '+offline.state.pending+' pendientes'):(cloudConfigured ? (cloudState.error ? 'Error de nube' : 'Nube conectada · ' + (user?.name || 'Usuario')) : 'Demostración local')}</span>
             <button className="ready-bell" title="Abrir vista previa" onClick={openPreview}>
               <Bell size={19} />
               {readyCount > 0 && <span>{readyCount}</span>}
@@ -249,6 +252,8 @@ export default function Shell() {
 
         <main>
           {cloudState.error && <div className="error" role="alert">{cloudState.error}</div>}
+          {offline?.enabled&&offline.state.pending>0&&path!=='ventas'&&<section className="panel"><h2>Operaciones pendientes: {offline.state.pending}</h2><OfflineReview key={user.id+'-'+jornada.branchId} offline={offline}/></section>}
+          {path==='respaldos'&&<OfflineOwnerReview key={user.id} enabled={offline?.enabled} user={user}/>}
           <section className="work-branch-bar"><strong>{PANELES_CENTRALES.includes(path)?'Administración central · ambas sedes':jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&PANELES_SEDE.includes(path)&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
           {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />

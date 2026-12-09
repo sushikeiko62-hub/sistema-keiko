@@ -9,7 +9,7 @@ import {agregarProveedor,crearGasto,pagarGasto,metodosGastos} from '../lib/gasto
 const fmt=(c,cur)=>new Intl.NumberFormat('es-VE',{style:'currency',currency:cur}).format(Number(c||0)/100);
 const cents=s=>Math.round(Number(s)*100);
 export default function Gastos({vista='todo'}){
- const {db,user,update,financeWrite,cloudConfigured}=useApp();
+ const {offline,db,user,update,financeWrite,cloudConfigured}=useApp();
  const branch=db.settings.activeBranchId||null;
  const [cashBranch,setCashBranch]=useState(branch||'');
  const cash=m=>['Efectivo Bs','Efectivo USD'].includes(m);
@@ -23,7 +23,7 @@ export default function Gastos({vista='todo'}){
  if(!permisoUsuario(user,'gastos'))return <p className="error">Permiso de gastos no asignado.</p>;
  const suppliers=db.suppliers||[],expenses=db.expenses||[];
  const visibleExpenses=vista==='deudas'?expenses.filter(e=>Number(e.balance)>0||e.id===target):expenses;
- const run=async(action,data,fn,success)=>{if(busy)return;setBusy(true);setNotice('');try{const ok=await financeWrite(action,data,fn);if(!ok)throw Error('No se confirmó el guardado. Revisa la conexión.');setNotice(success);if(action==='expense_create'){setReceipts([]);setTotal('');setPaid('0');setDescription('');setInvoice('');}}catch(e){setNotice(e.message);}finally{setBusy(false);}};
+ const run=async(action,data,fn,success)=>{if(busy)return;setBusy(true);setNotice('');try{const local=offline?.enabled&&offline.state.status==='offline';if(local){if(!window.confirm('Guardar operación pendiente. Confirma que cualquier efectivo indicado ya se entregó físicamente.'))return;await offline.captureAction('finance_'+action,{branchId:db.settings.activeBranchId,financeData:data});setNotice('Guardada localmente; pendiente de conciliación. No repitas el pago.');}else{const ok=await financeWrite(action,data,fn);if(!ok)throw Error('No se confirmó el guardado. Revisa la conexión.');setNotice(success);}if(action==='expense_create'){setReceipts([]);setTotal('');setPaid('0');setDescription('');setInvoice('');}}catch(e){setNotice(e.message);}finally{setBusy(false);}};
  const attach=async()=>{if(busy||!receiptTarget||!receiptFile)return;setBusy(true);try{const receipt=await uploadReceipt(supabase,user,receiptTarget,receiptFile,uid());const ok=await update(s=>{const e=s.expenses.find(e=>e.id===receiptTarget);if(!e||e.receipt)throw Error('El gasto no admite otro comprobante');e.receipt=receipt;return s;});if(!ok)throw Error('Archivo guardado, pero no se vinculó al gasto; revisar antes de repetir.');setReceiptTarget(null);setReceiptFile(null);setNotice('Comprobante registrado.');}catch(e){setNotice(e.message);}finally{setBusy(false);}};
  const viewReceipt=async(e)=>{try{const blob=await downloadReceipt(supabase,user,e.receipt);const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=e.receipt.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(err){setNotice(err.message);}};
  return <><Heading title={vista==='proveedores'?'Proveedores':vista==='deudas'?'Cuentas por pagar':'Gastos y compras'} subtitle="Registro único para todas las sedes. Solo los pagos en efectivo identifican la caja de origen."/>

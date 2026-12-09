@@ -1,0 +1,91 @@
+name: Keiko V5.12 offline QA sin publicar
+on:
+  push:
+    branches: [v512-offline-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+  offline-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-ci-fixtures
+          POSTGRES_DB: keiko_offline_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d keiko_offline_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: only-ci-fixtures
+      PGDATABASE: keiko_offline_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar venta offline con PostgreSQL desechable
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/fixture_v5.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/concurrency_v510_fixture.sql
+          sed '/^CREATE OR REPLACE FUNCTION public.keiko_operator_snapshot()/,$d' qa/sql/comandas_v510.sql | psql -X -v ON_ERROR_STOP=1
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_review_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_cash_sale_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_cash_sale_v512.sql
+          sed '/^CREATE OR REPLACE FUNCTION public.keiko_finance_write/,$d' qa/sql/finance_permissions_v54.sql | psql -X -v ON_ERROR_STOP=1
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/compras_v510.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/offline_action_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_action_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_finance_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_protected_payment_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_review_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_origins_v512.sql
+          bash qa/sql/concurrency_offline_v512.sh
+  offline-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Probar almacenamiento real y reconexión simulada sin producción
+        run: |
+          VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= VITE_KEIKO_OFFLINE_QA=true npm run dev -- --port 4174 --strictPort > /tmp/keiko-offline.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4174/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-cash.mjs
+      - name: Compilar y verificar arranque sin conexión
+        run: |
+          VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= VITE_KEIKO_OFFLINE_QA=true npm run build
+          npm run preview -- --port 4175 --strictPort > /tmp/keiko-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4175/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-shell.mjs
+      - name: Verificar caja completa con Supabase simulado y desconexión real
+        run: |
+          VITE_SUPABASE_URL=https://keiko-qa.invalid VITE_SUPABASE_PUBLISHABLE_KEY=fixture-only VITE_KEIKO_OFFLINE_QA=true npm run build
+          npm run preview -- --port 4176 --strictPort > /tmp/keiko-offline-pos.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4176/ >/dev/null && break; sleep 1; done
+          node qa/browser/offline-pos.mjs
