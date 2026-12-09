@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {failureKind,pendingCount,retryConflict,listUserJournals,encryptPending} from '../lib/offlineJournal.js';
+import {failureKind,pendingCount,retryConflict,listUserJournals,encryptPending,importPending} from '../lib/offlineJournal.js';
 import {loadOfflineCashJournal,recordOfflineCashSale,syncOfflineCashSales} from '../lib/offlineCashSync.js';
 import {prepareOfflineCashSale} from '../lib/offlineCashSale.js';
 import {recordOfflineAction} from '../lib/offlineActions.js';
@@ -89,7 +89,18 @@ export function useOfflineCash({enabled,user,jornada,db,refreshCloud,needsRefres
   const url=URL.createObjectURL(new Blob([encrypted],{type:'application/json'}));
   try{const a=document.createElement('a');a.href=url;a.download='keiko-pendientes-cifrados.json';a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
  };
- return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction,retry,backup};
+ const restore=async(file,passphrase)=>{
+  if(!enabled||!scope||busy.current||saveBusy.current||file.size>20000000)throw Error('No se puede recuperar el respaldo ahora');
+  const current=scopeId;saveBusy.current=true;
+  try{
+   const serialized=await file.text();
+   if(latest.current.scopeId!==current)throw Error('La sesión cambió');
+   const count=await importPending(scope,serialized,passphrase);
+   if(latest.current.scopeId===current)setState(s=>({...s,status:'checking'}));
+   return count;
+  }finally{saveBusy.current=false;}
+ };
+ return {enabled,state:state.scopeId===scopeId?state:initial,capture,captureAction,retry,backup,restore};
 }
 export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,onCaptured}){
  const [usd,setUsd]=useState(''),[bs,setBs]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false);
@@ -122,13 +133,13 @@ export function OfflineCashPanel({offline,user,jornada,db,items,origin,tableId,o
 }
 
 export function OfflineReview({offline}){
- const [pass,setPass]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const [pass,setPass]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[file,setFile]=useState(null);
  if(!offline?.enabled)return null;
  const first=offline.state.entries[0];
  const run=async(fn)=>{if(busy)return;setBusy(true);setMsg('');try{await fn();}catch(e){setMsg(e.message);}finally{setBusy(false);}};
  return <div>
  {first?.state==='conflict'&&<button type="button" className="btn muted" disabled={busy} onClick={()=>{if(window.confirm('¿Ya revisaste el conflicto? Se reintentará la misma operación sin cambiar datos ni repetir el cobro.'))void run(()=>offline.retry(first.id));}}>Reintentar operación original</button>}
- <details><summary>Respaldo cifrado de operaciones pendientes de mi cuenta</summary><label>Clave de respaldo (mínimo 12 caracteres)<input type="password" autoComplete="new-password" value={pass} onChange={e=>setPass(e.target.value)}/></label><button type="button" className="btn muted" disabled={busy||pass.length<12} onClick={()=>void run(async()=>{try{await offline.backup(pass);setMsg('Respaldo generado. Conserva la clave en un lugar seguro.');}finally{setPass('');}})}>Exportar respaldo cifrado</button><p className="help">No borra ni confirma operaciones. La revisión de caja sigue siendo necesaria.</p></details>
+ <details><summary>Respaldo cifrado de operaciones pendientes de mi cuenta</summary><label>Clave de respaldo (mínimo 12 caracteres)<input type="password" autoComplete="new-password" value={pass} onChange={e=>setPass(e.target.value)}/></label><button type="button" className="btn muted" disabled={busy||pass.length<12} onClick={()=>void run(async()=>{try{await offline.backup(pass);setMsg('Respaldo generado. Conserva la clave en un lugar seguro.');}finally{setPass('');}})}>Exportar respaldo cifrado</button><label>Recuperar respaldo de mi cuenta y sede<input type="file" accept="application/json,.json" onChange={e=>setFile(e.target.files?.[0]||null)}/></label><button type="button" className="btn muted" disabled={busy||!file||pass.length<12} onClick={()=>void run(async()=>{try{const n=await offline.restore(file,pass);setMsg(n+' operaciones recuperadas para revisión.');}finally{setPass('');setFile(null);}})}>Recuperar respaldo cifrado</button><p className="help">No borra ni confirma operaciones. La revisión de caja sigue siendo necesaria.</p></details>
  {msg&&<p role="status">{msg}</p>}
  </div>;
 }
