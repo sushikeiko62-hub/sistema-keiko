@@ -4,7 +4,7 @@
  * on retry. A rejected operation blocks later operations instead of being deleted.
  */
 const DB='keiko-offline-v512', STORE='journals';
-export const QUEUEABLE=new Set(['offline_cash_sale','create_order','edit_order','cancel_order','pay_order','order_status','open_shift','cash_move','close_shift','stock_move','stock_close','delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5','delivery_settle_batch_v5','assign_trip','trip_delivered','extra_trip','attendance_mark','employee_register','employee_set_active','employee_link_driver','payroll_run','payroll_run_v5']);
+export const QUEUEABLE=new Set(['offline_cash_sale','offline_action','create_order','edit_order','cancel_order','pay_order','order_status','open_shift','cash_move','close_shift','stock_move','stock_close','delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5','delivery_settle_batch_v5','assign_trip','trip_delivered','extra_trip','attendance_mark','employee_register','employee_set_active','employee_link_driver','payroll_run','payroll_run_v5']);
 export const scopeKey=({userId,branchId})=>JSON.stringify([userId,branchId]);
 export function failureKind(error){
  const status=error?.status==null?NaN:Number(error.status),code=String(error?.code||''),message=String(error?.message||error||'');
