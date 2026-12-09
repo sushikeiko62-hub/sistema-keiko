@@ -30,10 +30,11 @@ export const emptyJournal=scope=>({scope:scopeKey(scope),entries:[],snapshot:nul
 export function replaceEntry(journal,id,update){
  return {...journal,entries:journal.entries.map(x=>x.id===id?{...x,...update}:x)};
 }
-export function pendingCount(journal){return journal.entries.filter(x=>x.state!=='synced').length;}
-export function firstPending(journal){return journal.entries.find(x=>x.state!=='synced')||null;}
-export function compactJournal(journal){return {...journal,entries:journal.entries.filter(x=>x.state!=='synced')};}
-export function exportPending(journal){return JSON.stringify({format:'keiko-offline-v512',scope:journal.scope,entries:journal.entries.filter(x=>x.state!=='synced')},null,2);}
+export const isPending=x=>!['synced','manual_resolved'].includes(x.state);
+export function pendingCount(journal){return journal.entries.filter(isPending).length;}
+export function firstPending(journal){return journal.entries.find(isPending)||null;}
+export function compactJournal(journal){return {...journal,entries:journal.entries.filter(isPending)};}
+export function exportPending(journal){return JSON.stringify({format:'keiko-offline-v512',scope:journal.scope,entries:journal.entries.filter(isPending)},null,2);}
 function openDb(indexedDBImpl=globalThis.indexedDB){
  if(!indexedDBImpl)return Promise.reject(Error('Este dispositivo no admite almacenamiento persistente'));
  return new Promise((resolve,reject)=>{
@@ -112,7 +113,7 @@ export async function encryptPending(journals,passphrase,crypt=globalThis.crypto
  const encoder=new TextEncoder(),salt=crypt.getRandomValues(new Uint8Array(16)),iv=crypt.getRandomValues(new Uint8Array(12));
  const base=await crypt.subtle.importKey('raw',encoder.encode(passphrase),'PBKDF2',false,['deriveKey']);
  const key=await crypt.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt']);
- const raw=encoder.encode(JSON.stringify({format:'keiko-offline-v512',journals:journals.map(j=>({scope:j.scope,entries:j.entries.filter(x=>x.state!=='synced')}))}));
+ const raw=encoder.encode(JSON.stringify({format:'keiko-offline-v512',journals:journals.map(j=>({scope:j.scope,entries:j.entries.filter(isPending)}))}));
  const encrypted=await crypt.subtle.encrypt({name:'AES-GCM',iv},key,raw);
  return JSON.stringify({format:'keiko-encrypted-v1',kdf:'PBKDF2-SHA256',iterations:600000,cipher:'AES-256-GCM',salt:Array.from(salt),iv:Array.from(iv),data:Array.from(new Uint8Array(encrypted))});
 }
