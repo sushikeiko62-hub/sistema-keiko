@@ -7,9 +7,9 @@ import { recetaComanda } from '../lib/comandasV510';
 import { useState } from 'react';
 import { Heading, statusLabel } from '../componentes/Comunes';
 export default function Kitchen() {
-    const { db, setStatus } = useApp();
+    const { offline, db, setStatus } = useApp();
     const [notice,setNotice] = useState('');
-    const move = async (id,status) => { try { await setStatus(id,status); setNotice('Estado registrado.'); } catch(e){setNotice(e.message);} };
+    const move = async (id,status) => { try { const pending=offline?.enabled&&offline.state.status==='offline';if(pending)await offline.captureAction('order_status',{orderId:id,status,branchId:db.settings.activeBranchId});else await setStatus(id,status); setNotice(pending?'Cambio guardado localmente; aún no comunicado a la otra pantalla.':'Estado registrado.'); } catch(e){setNotice(e.message);} };
     const stages = ['pending', 'approved', 'preparing', 'ready'];
     return <>
     <Heading title="Pantalla de cocina" subtitle="La cocina marca «Listo»; la cajera-mesera confirma «Entregado» desde Ventas."/>
