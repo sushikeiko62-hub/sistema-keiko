@@ -54,6 +54,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_finance_v512.sql
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_protected_payment_v512.sql
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_review_v512.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_offline_origins_v512.sql
           bash qa/sql/concurrency_offline_v512.sh
   offline-browser:
     runs-on: ubuntu-24.04
