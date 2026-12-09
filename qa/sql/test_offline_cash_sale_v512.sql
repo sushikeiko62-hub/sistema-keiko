@@ -7,7 +7,7 @@ SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-00000000
 DO $$
 DECLARE payload jsonb; a jsonb; b jsonb; rejected boolean:=false; id uuid:='10000000-0000-4000-8000-000000000099';
 BEGIN
- payload:=jsonb_build_object('branchId','central','sessionId','sa','workDay',(now() AT TIME ZONE 'America/Caracas')::date,'capturedAt',now(),'items','[{"productId":"p","qty":2,"priceCents":1000,"note":"QA"}]'::jsonb,'payments','[{"method":"Efectivo USD","amountEntered":25}]'::jsonb,'quote','{"totalCents":2000,"rate":null,"changeBs":0,"changeUsdCents":500}'::jsonb);
+ payload:=jsonb_build_object('userId',auth.uid()::text,'branchId','central','sessionId','sa','workDay',(now() AT TIME ZONE 'America/Caracas')::date,'capturedAt',now(),'items','[{"productId":"p","qty":2,"priceCents":1000,"note":"QA"}]'::jsonb,'payments','[{"method":"Efectivo USD","amountEntered":25}]'::jsonb,'quote','{"totalCents":2000,"rate":null,"changeBs":0,"changeUsdCents":500}'::jsonb);
  a:=public.keiko_offline_cash_sale(payload,id);
  b:=public.keiko_offline_cash_sale(payload,id);
  IF a IS DISTINCT FROM b OR a#>>'{result,status}' IS DISTINCT FROM 'approved' OR a#>>'{result,cashierId}' IS DISTINCT FROM auth.uid()::text THEN RAISE EXCEPTION 'Idempotencia o identidad incorrectas'; END IF;
