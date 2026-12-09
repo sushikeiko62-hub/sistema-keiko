@@ -2,13 +2,16 @@
 import {newEntry,mutateJournal,appendEntry,scopeKey} from './offlineJournal.js';
 import {fechaVenezuela} from './corteDelivery.js';
 import {redondearBs} from './redondeoBs.js';
-const allowed=new Set(['open_shift','close_shift','cash_move','order_status','delivery_status_v5','stock_move']);
+import {financeEnvelope,offlineFinanceActions} from './offlineFinance.js';
+const allowed=new Set(['open_shift','close_shift','cash_move','order_status','delivery_status_v5','stock_move',...Array.from(offlineFinanceActions,x=>'finance_'+x)]);
 export function prepareOfflineAction({user,jornada,db,action,data,requestId,now=new Date().toISOString()}){
  if(!allowed.has(action)||!user?.active||jornada?.userId!==user.id||!jornada.branchId||jornada.day!==fechaVenezuela(new Date(now))||data.branchId!==jornada.branchId)throw Error('Operación no disponible sin conexión');
  const branchId=jornada.branchId,scope={userId:user.id,branchId};
  const can=k=>user.role==='owner'||user.permissions?.includes(k);
  let payload,expected,target;
- if(action==='open_shift'||action==='close_shift'){
+ if(action.startsWith('finance_')){
+  ({payload,expected,target}=financeEnvelope({action:action.slice(8),data:data.financeData,db,user,branchId}));
+ }else if(action==='open_shift'||action==='close_shift'){
   if(!can('caja'))throw Error('Sin permiso de caja');
   const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=999999999&&Math.abs(n*100-Math.round(n*100))<1e-5;
   if(action==='open_shift'){
