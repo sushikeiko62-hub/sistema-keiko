@@ -11,7 +11,9 @@ import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, selectCloudJornada, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
-import {readJournal,pendingCount} from './lib/offlineJournal';
+import {readJournal,pendingCount,failureKind} from './lib/offlineJournal';
+import {rememberCashier,restoreCashier,forgetCashier} from './lib/offlineRecovery';
+import {useOfflineCash} from './componentes/OfflineCashPanel';
 const offlineCashQA=import.meta.env.VITE_KEIKO_OFFLINE_QA==='true';
 async function ensureNoPendingCash(userId,branchId){
  if(!offlineCashQA||!userId||!branchId)return;
@@ -170,6 +172,11 @@ export function AppProvider({ children }) {
   const authEpoch=useRef(0);
   const [cloudState, setCloudState] = useState({ loading: cloudConfigured, ready: false, error: '' });
   const cloudReadyRef = useRef(false);
+  const offlineStatusRef=useRef('checking');
+  const rememberOffline=async(db,profile,jornada,revision)=>{
+    if(!offlineCashQA)return;
+    try{await rememberCashier({db,user:db.users.find(u=>u.id===profile?.id),jornada,revision});}catch{/* Cache unavailable: online operations remain valid. */}
+  };
   const cloudDbRef = useRef(null);
   const cloudRevisionRef = useRef(0);
   const cloudProfilesRef = useRef([]);
@@ -285,6 +292,7 @@ export function AppProvider({ children }) {
     guardarJornadaLocal(snapshot.payload.workSession||null);
     setUserId(ctx.user.id);
     setCloudState({ loading: false, ready: true, error: '' });
+    await rememberOffline(cloudDbRef.current,ctx.current,snapshot.payload.workSession,snapshot.revision);
     return true;
   };
 
@@ -293,11 +301,27 @@ export function AppProvider({ children }) {
     let mounted = true;
     const boot = async () => {
       try { await fetchCloud(); }
-      catch (error) { if (mounted) setCloudState({ loading: false, ready: false, error: error.message }); }
+      catch (error) {
+        if(!mounted)return;
+        if(offlineCashQA&&failureKind(error)==='transport'){
+          try{
+            const epoch=authEpoch.current;
+            const {data}=await supabase.auth.getSession();
+            const cached=await restoreCashier(data?.session);
+            if(cached&&mounted&&epoch===authEpoch.current){
+              cloudReadyRef.current=false;cloudDbRef.current=cached.db;cloudRevisionRef.current=cached.revision;
+              setDb(cached.db);guardarJornadaLocal(cached.jornada);setUserId(cached.userId);
+              setCloudState({loading:false,ready:false,error:'Sin conexión. Solo captura local de efectivo; datos de caja e inventario no actualizados.'});return;
+            }
+          }catch{/* No valid offline session. */}
+        }
+        if(mounted)setCloudState({ loading: false, ready: false, error: error.message });
+      }
     };
     boot();
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
+        if(offlineCashQA)forgetCashier();
         authEpoch.current++;limpiarJornada();
         cloudReadyRef.current = false;
         cloudOwnerRef.current = null;
@@ -350,6 +374,7 @@ export function AppProvider({ children }) {
         cloudDbRef.current = withCloudProfiles(snapshot.payload, cloudProfilesRef.current);
         setDb(cloudDbRef.current);
         guardarJornadaLocal(snapshot.payload.workSession||null);
+        await rememberOffline(cloudDbRef.current,previous,snapshot.payload.workSession,snapshot.revision);
       } catch (error) {
         if (active) {
           // Ante un fallo de autorización o sesión, no conservar pantallas abiertas.
@@ -481,6 +506,7 @@ export function AppProvider({ children }) {
     }
   };
   const logout = async () => {
+    if(offlineCashQA)forgetCashier();
     authEpoch.current++;limpiarJornada();
     setUserId(null);
     if (cloudConfigured) {
@@ -656,7 +682,9 @@ export function AppProvider({ children }) {
     return s;
   });
 
-  return <Ctx.Provider value={{ db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, financeWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, editWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
+  const offline=useOfflineCash({enabled:offlineCashQA&&cloudConfigured,user,jornada,db,refreshCloud:fetchCloud,needsRefresh:!cloudState.ready});
+  offlineStatusRef.current=offline.state.status;
+  return <Ctx.Provider value={{ offline, db, user, jornada, seleccionarJornada, login, logout, update, catalogWrite, financeWrite, submitOrder, editOrder, cancelOrder, payOrder, setStatus, activeSession, validateManager, authorize, syncBcvRate, bcvStatus, bcvError, cloudState, cloudConfigured, operate, cancelWithManager, discountWithManager, editWithManager, employeePurchaseWithManager, refreshCloud: fetchCloud }}>
     {children}
   </Ctx.Provider>;
 }
