@@ -4,17 +4,21 @@
  * on retry. A rejected operation blocks later operations instead of being deleted.
  */
 const DB='keiko-offline-v512', STORE='journals';
-export const QUEUEABLE=new Set(['create_order','edit_order','cancel_order','pay_order','order_status','open_shift','cash_move','close_shift','stock_move','stock_close','delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5','delivery_settle_batch_v5','assign_trip','trip_delivered','extra_trip','attendance_mark','employee_register','employee_set_active','employee_link_driver','payroll_run','payroll_run_v5']);
+export const QUEUEABLE=new Set(['offline_cash_sale','create_order','edit_order','cancel_order','pay_order','order_status','open_shift','cash_move','close_shift','stock_move','stock_close','delivery_quote_v5','delivery_assign_v5','delivery_reassign_v5','delivery_status_v5','delivery_receive_v5','delivery_settle_v5','delivery_settle_batch_v5','assign_trip','trip_delivered','extra_trip','attendance_mark','employee_register','employee_set_active','employee_link_driver','payroll_run','payroll_run_v5']);
 export const scopeKey=({userId,branchId})=>JSON.stringify([userId,branchId]);
 export function failureKind(error){
- const status=Number(error?.status),code=String(error?.code||''),message=String(error?.message||error||'');
- if(error?.name==='AbortError'||error?.name==='TypeError'||status===0||[408,429,500,502,503,504].includes(status)||/Failed to fetch|fetch failed|network|load failed|connection|timeout|timed out|bad gateway|service unavailable/i.test(message))return 'transport';
+ const status=error?.status==null?NaN:Number(error.status),code=String(error?.code||''),message=String(error?.message||error||'');
  if(status===401||code==='PGRST301'||/jwt expired/i.test(message))return 'auth';
+ if(code==='42501'||status===403)return 'conflict';
+ if(error?.name==='AbortError'||status===0||[408,429,500,502,503,504].includes(status)||/Failed to fetch|fetch failed|network|load failed|connection|timeout|timed out|bad gateway|service unavailable/i.test(message))return 'transport';
  return 'conflict';
 }
 export function newEntry({scope,action,data,id,now=new Date().toISOString(),projection=null}){
  if(!scope?.userId||!scope?.branchId||!QUEUEABLE.has(action)||!id)throw Error('Operación fuera del registro transaccional');
  if(data?.branchId!==scope.branchId)throw Error('Sucursal no coincide con la jornada');
+ const sensitive=/^(password|passwd|access_token|refresh_token|authorization|service_role|secret|api_key|token)$/i;
+ const inspect=value=>{if(value&&typeof value==='object')for(const [key,item] of Object.entries(value)){if(sensitive.test(key))throw Error('No se permiten credenciales en el diario');inspect(item);}};
+ inspect(data);inspect(projection);
  return {id,scope:{...scope},action,data:structuredClone(data),createdAt:now,state:'pending',projection:projection&&structuredClone(projection),attempts:0,error:null};
 }
 export function appendEntry(journal,entry){
