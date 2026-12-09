@@ -1,3 +1,5 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 # CONFIGURACIÓN DE NETLIFY PARA SUSHI KEIKO
 # Compila la aplicación React + Vite y publica la carpeta resultante.
 [build]
@@ -12,3 +14,7 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Activación autorizada de V5.12 exclusivamente en producción.
+[context.production.environment]
+  VITE_KEIKO_OFFLINE_QA = "true"
