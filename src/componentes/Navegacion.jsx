@@ -2,7 +2,7 @@
  * NAVEGACIÓN Y ACCESO
  * Lista de opciones del menú, inicio de sesión y estructura general.
  */
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { avisadorMesa, detectarNuevosPedidosMesa } from '../lib/avisosMesa';
 import {sedesAutorizadas,esAdministrador,PANELES_SEDE,PANELES_CENTRALES} from '../lib/jornada';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -11,32 +11,34 @@ import { canAccess, moneyBs, useApp } from '../store';
 import { hayTasaVerificada } from '../servicios/tasaBCV';
 import { roles } from '../roles';
 import logoKeiko from '../assets/keiko-logo.png';
-import Dashboard from '../paginas/PanelPrincipal';
-import Sales from '../paginas/Ventas';
-import Cash from '../paginas/Caja';
-import MenuManager from '../paginas/MenuProductos';
-import Tables from '../paginas/MesasQR';
-import Kitchen from '../paginas/Cocina';
-import Comandas from '../paginas/Comandas';
-import DeliveryAdmin from '../paginas/Delivery';
-import Branch from '../paginas/Sucursal';
-import UsersPage from '../paginas/Usuarios';
-import SettingsPage from '../paginas/Configuraciones';
-import StaffPage from '../paginas/Personal';
-import EmployeeMenu from '../paginas/MenuEmpleados';
-import ReportsPage from '../paginas/Reportes';
-import BranchesPage from '../paginas/Sucursales';
-import RecipesPage from '../paginas/Recetas';
-import MiCuenta from '../paginas/MiCuenta';
-import Divisas from '../paginas/Divisas';
 import CampoClave from './CampoClave';
-import PanelTecnico from '../paginas/PanelTecnico';
-import Gastos from '../paginas/Gastos';
-import MisDelivery from '../paginas/MisDelivery';
-import NominaSemanal from './NominaSemanal';
-import Respaldos from '../paginas/Respaldos';
 import OfflineOwnerReview from './OfflineOwnerReview';
 import {OfflineReview} from './OfflineCashPanel';
+
+// Each workspace screen is loaded only when its route is opened.
+const Dashboard = lazy(() => import('../paginas/PanelPrincipal'));
+const Sales = lazy(() => import('../paginas/Ventas'));
+const Cash = lazy(() => import('../paginas/Caja'));
+const MenuManager = lazy(() => import('../paginas/MenuProductos'));
+const Tables = lazy(() => import('../paginas/MesasQR'));
+const Kitchen = lazy(() => import('../paginas/Cocina'));
+const Comandas = lazy(() => import('../paginas/Comandas'));
+const DeliveryAdmin = lazy(() => import('../paginas/Delivery'));
+const Branch = lazy(() => import('../paginas/Sucursal'));
+const UsersPage = lazy(() => import('../paginas/Usuarios'));
+const SettingsPage = lazy(() => import('../paginas/Configuraciones'));
+const StaffPage = lazy(() => import('../paginas/Personal'));
+const EmployeeMenu = lazy(() => import('../paginas/MenuEmpleados'));
+const ReportsPage = lazy(() => import('../paginas/Reportes'));
+const BranchesPage = lazy(() => import('../paginas/Sucursales'));
+const RecipesPage = lazy(() => import('../paginas/Recetas'));
+const MiCuenta = lazy(() => import('../paginas/MiCuenta'));
+const Divisas = lazy(() => import('../paginas/Divisas'));
+const PanelTecnico = lazy(() => import('../paginas/PanelTecnico'));
+const Gastos = lazy(() => import('../paginas/Gastos'));
+const MisDelivery = lazy(() => import('../paginas/MisDelivery'));
+const NominaSemanal = lazy(() => import('./NominaSemanal'));
+const Respaldos = lazy(() => import('../paginas/Respaldos'));
 
 // OPCIONES DEL MENÚ: la vista previa ahora se abre en una pestaña aparte.
 const nav = [
@@ -255,7 +257,7 @@ export default function Shell() {
           {offline?.enabled&&offline.state.pending>0&&path!=='ventas'&&<section className="panel"><h2>Operaciones pendientes: {offline.state.pending}</h2><OfflineReview key={user.id+'-'+jornada.branchId} offline={offline}/></section>}
           {path==='respaldos'&&<OfflineOwnerReview key={user.id} enabled={offline?.enabled} user={user}/>}
           <section className="work-branch-bar"><strong>{PANELES_CENTRALES.includes(path)?'Administración central · ambas sedes':jornada.branchId?db.branches.find(b=>b.id===jornada.branchId)?.name||jornada.branchId:'Administración · sin sede'}</strong>{jornada.mode==='admin'&&PANELES_SEDE.includes(path)&&<label>Sede para operar <select value={jornada.branchId||''} disabled={branchBusy} onChange={e=>changeBranch(e.target.value)}><option value="">Sin sede</option>{sedesAutorizadas(user,db.branches).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}{branchError&&<p className="error" role="alert">{branchError}</p>}</section>
-          {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Routes key={jornada.branchId||'admin'}>
+          {PANELES_SEDE.includes(path)&&!jornada.branchId?<section className="panel"><h2>Selecciona una sede para operar</h2><p>Elige una sede autorizada arriba para realizar operaciones de este módulo.</p></section>:<Suspense fallback={<section className="panel" role="status">Cargando módulo…</section>}><Routes key={jornada.branchId||'admin'}>
             <Route path="/principal" element={<Dashboard />} />
             <Route path="/ventas" element={<Sales />} />
             <Route path="/caja" element={<Cash />} />
@@ -283,7 +285,7 @@ export default function Shell() {
             <Route path="/sucursales" element={<BranchesPage />} />
             <Route path="/sin-acceso" element={<p className="error">No tienes pantallas autorizadas. Contacta al dueño.</p>} />
             <Route path="*" element={<Navigate to="/principal" replace />} />
-          </Routes>}
+          </Routes></Suspense>}
         </main>
       </div>
     </div>
