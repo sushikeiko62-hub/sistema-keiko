@@ -46,3 +46,21 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE TABLE keiko_private.qr_request_limits(token uuid,minute_bucket timestamptz,request_count int,PRIMARY KEY(token,minute_bucket));'
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/comandas_abiertas_v513.sql
           psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_comandas_abiertas_v513.sql
+  qr-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verificar menú QR y notas en navegador
+        run: |
+          VITE_SUPABASE_URL=https://keiko-qa.invalid VITE_SUPABASE_PUBLISHABLE_KEY=fixture-only npm run build
+          npm run preview -- --port 4177 --strictPort > /tmp/keiko-qr.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4177/ >/dev/null && break; sleep 1; done
+          node qa/browser/comandas-abiertas-v513.mjs
