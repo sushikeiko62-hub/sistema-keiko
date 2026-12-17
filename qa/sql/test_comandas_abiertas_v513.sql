@@ -21,7 +21,7 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000006',true);
 SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000006","session_id":"00000000-0000-4000-8000-000000000016"}',true);
-DO $ DECLARE b text; blocked boolean; BEGIN
+DO $$ DECLARE b text; blocked boolean; BEGIN
  FOREACH b IN ARRAY ARRAY['central','other'] LOOP
   blocked:=false;
   BEGIN
@@ -30,7 +30,7 @@ DO $ DECLARE b text; blocked boolean; BEGIN
   END;
   IF NOT blocked THEN RAISE EXCEPTION 'Otra sede pudo modificar una cuenta ajena'; END IF;
  END LOOP;
-END $;
+END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
 SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000012"}',true);
 DO $$ DECLARE o jsonb; oid text:=current_setting('keiko.qa.service'); blocked boolean:=false; BEGIN
@@ -50,7 +50,7 @@ DO $$ DECLARE bid text; BEGIN
 END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
 SELECT set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000012"}',true);
-DO $ DECLARE bid text; o jsonb; oid text:=current_setting('keiko.qa.service'); req jsonb; id uuid:=gen_random_uuid(); add_id uuid:=gen_random_uuid(); result jsonb; blocked boolean; BEGIN
+DO $$ DECLARE bid text; o jsonb; oid text:=current_setting('keiko.qa.service'); req jsonb; id uuid:=gen_random_uuid(); add_id uuid:=gen_random_uuid(); result jsonb; blocked boolean; BEGIN
  FOREACH bid IN ARRAY ARRAY[current_setting('keiko.qa.batch1'),current_setting('keiko.qa.batch2')] LOOP
   o:=public.keiko_operate('service_status',jsonb_build_object('orderId',oid,'branchId','central','batchId',bid,'status','delivered'),gen_random_uuid())->'result';
  END LOOP;
