@@ -2,7 +2,7 @@
  * Menú público por mesa o delivery; carrito y pedidos.
  * Las funciones están separadas y comentadas para poder modificarlas con facilidad.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import logoKeiko from '../assets/keiko-logo.png';
@@ -10,6 +10,7 @@ import { money, paymentOptions, useApp } from '../store';
 import { Badge, Empty, ProductTile, addItem, CartRows } from '../componentes/Comunes';
 import { supabase, cloudConfigured } from '../lib/supabase';
 import { getPublicBoard } from '../lib/cloudBridge';
+import {serviceCart} from '../lib/servicioMesa';
 // MENÚ PÚBLICO: carrito y pedidos de mesa o delivery.
 export default function PublicMenu({ delivery = false }) {
     const { tableId } = useParams();
@@ -45,6 +46,9 @@ export default function PublicMenu({ delivery = false }) {
       return () => { mounted = false; };
     }, [tableId, delivery]);
     const [items, setItems] = useState([]);
+    const [busy,setBusy]=useState(false), [retry,setRetry]=useState(false);
+    const receiptRef=useRef(null), busyRef=useRef(false);
+    const cloudService=cloudConfigured&&!delivery;
     const [submitted, setSubmitted] = useState(null);
     const [name, setName] = useState('');
     const [address, setAddress] = useState('');
@@ -66,7 +70,7 @@ export default function PublicMenu({ delivery = false }) {
       return () => { mounted = false; clearInterval(timer); };
     }, [submitted?.id, submitted?.editToken]);
     // MENSAJE PERSONALIZADO: incluye nombre, dirección, pago, cantidades y total.
-    const whatsappMessage = `Hola, mi nombre es ${name}. Quisiera hacer un pedido de delivery:\n\n${items.map(i => `• ${i.qty} × ${i.name}: ${money(i.qty * i.price)}`).join('\n')}\n\nSubtotal: ${money(total)} (envío por confirmar)\nDirección corta: ${address}\nMétodo de pago preferido: ${payment}\n\n¿Me confirman disponibilidad, costo de envío y pago?`;
+    const whatsappMessage = `Hola, mi nombre es ${name}. Quisiera hacer un pedido de delivery:\n\n${items.map(i => `• ${i.qty} × ${i.name}: ${money(i.qty * i.price)}${i.note?' — '+i.note:''}`).join('\n')}\n\nSubtotal: ${money(total)} (envío por confirmar)\nDirección corta: ${address}\nMétodo de pago preferido: ${payment}\n\n¿Me confirman disponibilidad, costo de envío y pago?`;
     // DELIVERY: prepara el mensaje y abre WhatsApp, sin cobrar ni confirmar.
     const send = () => {
         if (!name.trim() || !address.trim() || !items.length) {
@@ -82,13 +86,29 @@ export default function PublicMenu({ delivery = false }) {
     };
     // QR: el cliente crea una orden pendiente para que cobre la cajera.
     const submit = async () => {
-        if (!table) return;
+        if (!table || !items.length || busyRef.current) return;
+        if(cloudService){
+          busyRef.current=true;setBusy(true);setMessage('');
+          if(!receiptRef.current)receiptRef.current=crypto.randomUUID();
+          try{
+            const {data,error}=await supabase.rpc('keiko_public_submit_service',{p_token:tableId,p_items:serviceCart(items),p_receipt:receiptRef.current});
+            if(error)throw error;
+            if(!data?.id||!data.batchId)throw Error('No se confirmó la recepción.');
+            receiptRef.current=null;setRetry(false);setItems([]);setSubmitted(null);
+            setMessage('Pedido recibido. El personal lo enviará a cocina. Puedes agregar más productos a la misma cuenta y pagar al finalizar.');
+          }catch(error){
+            const rejected=typeof error.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)&&error.code!=='57014'&&!/^08/.test(error.code);
+            if(rejected){receiptRef.current=null;setRetry(false);}else setRetry(true);
+            setMessage('No se confirmó el envío: '+error.message+(rejected?'':' — Reintenta sin modificar el pedido.'));
+          }finally{busyRef.current=false;setBusy(false);}
+          return;
+        }
         try {
             const o = cloudConfigured
                 ? await (async () => {
                     const receipt = crypto.randomUUID();
                     const { data, error } = await supabase.rpc('keiko_public_submit_order', {
-                        p_token: tableId, p_items: items.map(i => ({ productId: i.productId, qty: i.qty })), p_receipt: receipt
+                        p_token: tableId, p_items: serviceCart(items), p_receipt: receipt
                     });
                     if (error) throw error;
                     return data;
@@ -105,7 +125,7 @@ export default function PublicMenu({ delivery = false }) {
         try {
             if (cloudConfigured) {
                 const { data, error } = await supabase.rpc('keiko_public_modify_order', {
-                    p_receipt: activeSubmitted.editToken, p_items: next.map(i => ({ productId: i.productId, qty: i.qty })), p_cancel: false
+                    p_receipt: activeSubmitted.editToken, p_items: serviceCart(next), p_cancel: false
                 });
                 if (error) throw error;
                 setSubmitted(data);
@@ -149,7 +169,8 @@ export default function PublicMenu({ delivery = false }) {
           </div>
           <div className="product-grid">
             {db.products.filter(p => p.available && (category === 'Todos' || p.category === category)).map(p => <ProductTile key={p.id} product={p} onAdd={() => {
-                if (activeSubmitted && !delivery) {
+                if (busyRef.current||retry) return;
+                if (activeSubmitted && !delivery && !cloudService) {
                     if (activeSubmitted.status === 'pending' && editing)
                         modify(addItem(items, p));
                     else {
@@ -166,9 +187,9 @@ export default function PublicMenu({ delivery = false }) {
                 <aside className="panel public-checkout">
                   <h2>Tu pedido</h2>
                   {!delivery && <div className="notice">
-                    {table?.name} · El cajero confirmará el pago en tu mesa.
+                    {table?.name} · Haz tu pedido, disfruta y paga al finalizar.
                   </div>}
-                  {items.length ? <CartRows items={items} setItems={v => activeSubmitted && !delivery ? modify(v) : setItems(v)}/> : <Empty text="Selecciona algo delicioso"/>}
+                  {items.length ? <CartRows items={items} notes disabled={busy||retry} remote={!cloudService&&!!activeSubmitted&&!delivery} setItems={v => !cloudService&&activeSubmitted && !delivery ? modify(v) : setItems(v)}/> : <Empty text="Selecciona algo delicioso"/>}
                   <div className="cart-total">
                     <span>Total</span>
                     <strong>
@@ -222,8 +243,8 @@ export default function PublicMenu({ delivery = false }) {
                         setItems([]);
                     }}>Nuevo pedido adicional</button>
                     </>}
-                  </> : <button className="btn primary full" disabled={!items.length} onClick={submit}>
-                    Enviar pedido a caja
+                  </> : <button className="btn primary full" disabled={!items.length||busy} onClick={submit}>
+                    {busy?'Enviando…':retry?'Reintentar el envío':'Enviar pedido a caja'}
                     <ArrowRight size={16}/>
                   </button>}
                   {message && <p className="feedback">

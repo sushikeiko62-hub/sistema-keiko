@@ -601,6 +601,7 @@ export function AppProvider({ children }) {
   const payOrder = async (id, payments, options={}) => {
     const order = db.orders.find(o => o.id === id);
     if (!order || order.status !== 'pending') return 'El pedido ya no está pendiente.';
+    if(order.service===true&&(!order.serviceBatches?.length||order.serviceBatches.some(b=>b.status!=='delivered')))return 'Entrega todos los productos antes de cobrar.';
     if(order.branchId !== (db.settings.activeBranchId||'central'))return 'La comanda pertenece a otra sucursal.';
     if (!canAccess(user,'ventas')) return 'No autorizado.';
     if (!activeSession) return 'Debes abrir caja antes de cobrar.';
@@ -620,7 +621,7 @@ export function AppProvider({ children }) {
 
     const required = new Map();
     let estimatedRecipeCostUsd = 0;
-    for (const item of order.items) {
+    for (const item of order.service===true?[]:order.items) {
       const product = db.products.find(p => p.id === item.productId);
       for (const rec of product?.recipe || []) {
         required.set(rec.ingredientId, (required.get(rec.ingredientId) || 0) + rec.quantity * item.qty);
@@ -638,7 +639,7 @@ export function AppProvider({ children }) {
 
     if (cloudConfigured) {
       try {
-        await operate('pay_order', { orderId: id, payments: payments.map(p => ({ method: p.method, amountEntered: p.originalAmountBs??p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
+        await operate('pay_order', { orderId: id, ...(order.service===true?{version:order.version}:{}), payments: payments.map(p => ({ method: p.method, amountEntered: p.originalAmountBs??p.amountEntered, reference: p.reference || '' })), collectUsdOnDelivery:!!options.collectUsdOnDelivery, branchId: db.settings.activeBranchId });
         return null;
       } catch (error) { return error.message; }
     }

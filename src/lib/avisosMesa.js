@@ -1,8 +1,9 @@
 /** Avisos del punto de venta para pedidos de mesa enviados por QR.
  * La orden se genera en Supabase; esta lógica no crea ni cobra pedidos.
  */
+import {serviceRows} from './servicioMesa.js';
 export function ordenesMesaPendientes(orders = [], branchId = 'central') {
-  return orders.filter(order => order.origin === 'mesa' && order.status === 'pending'
+  return serviceRows(orders).filter(order => (order.service===true?order.source==='qr':order.origin === 'mesa') && order.status === 'pending'
     && (order.branchId || 'central') === branchId);
 }
 export function detectarNuevosPedidosMesa(orders = [], vistos = new Set(), branchId = 'central') {

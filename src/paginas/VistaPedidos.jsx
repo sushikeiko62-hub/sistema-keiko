@@ -3,10 +3,11 @@
  * Las funciones están separadas y comentadas para poder modificarlas con facilidad.
  */
 import { useApp } from '../store';
+import {serviceRows} from '../lib/servicioMesa';
 import { Heading } from '../componentes/Comunes';
 export default function OrderPreview() {
     const { db } = useApp();
-    const active = db.orders.filter(o => ['approved', 'preparing', 'ready'].includes(o.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const active = serviceRows(db.orders).filter(o => ['approved', 'preparing', 'ready'].includes(o.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return <>
     <Heading title="Vista de pedidos" subtitle="Pantalla simplificada: solo mesa, orden y estado. Los pedidos entregados desaparecen automáticamente."/>
     <section className="panel preview-board" aria-live="polite">
@@ -16,14 +17,14 @@ export default function OrderPreview() {
           {active.length} visibles
         </span>
       </div>
-      {active.length === 0 ? <div className="preview-empty">No hay órdenes en proceso. Los pedidos pagados aparecerán aquí.</div> : <div className="preview-grid">
+      {active.length === 0 ? <div className="preview-empty">No hay órdenes en proceso. Las tandas enviadas a cocina aparecerán aquí.</div> : <div className="preview-grid">
         {active.map(o => <article className={'preview-tile ' + (o.status === 'ready' ? 'preview-ready' : 'preview-progress')} key={o.id}>
           <div className="preview-location">
             {o.tableId ? db.tables.find(t => t.id === o.tableId)?.name || 'Mesa' : o.origin === 'delivery' ? 'Delivery' : 'Mostrador'}
           </div>
           <div className="preview-number">
             Orden #
-            {o.id.slice(-6).toUpperCase()}
+            {(o.orderId||o.id).slice(-6).toUpperCase()}
           </div>
           <div className="preview-status">
             {o.status === 'ready' ? '✓ LISTO' : '◷ EN PROCESO'}

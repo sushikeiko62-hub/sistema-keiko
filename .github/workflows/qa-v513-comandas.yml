@@ -1,0 +1,48 @@
+name: Keiko V5.13 comandas abiertas QA
+on:
+  push:
+    branches: [v513-comandas-abiertas-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-ci-fixtures
+          POSTGRES_DB: keiko_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: only-ci-fixtures
+      PGDATABASE: keiko_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar servicio y cobro contra PostgreSQL desechable
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/fixture_v5.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/concurrency_v510_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE TABLE keiko_private.qr_request_limits(token uuid,minute_bucket timestamptz,request_count int,PRIMARY KEY(token,minute_bucket));'
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/comandas_abiertas_v513.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_comandas_abiertas_v513.sql
