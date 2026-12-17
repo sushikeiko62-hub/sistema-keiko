@@ -7,7 +7,7 @@
 - Cada tanda descuenta ingredientes al enviarla y congela receta/costo. El cobro solo registra dinero; no vuelve a descontar stock. Las órdenes históricas y delivery conservan su flujo original.
 - El QR utiliza un recibo por tanda para reintentos; no publica notas ni precios de otros clientes.
 - Los descuentos se vuelven a autorizar si se agregan productos.
-- Las tandas nuevas requieren internet. El sistema no permite anular una cuenta una vez enviada una tanda a cocina; modificaciones o anulaciones de consumo servido requerirán un flujo autorizado de reversos/mermas, fuera de este cambio.
+- Las tandas nuevas requieren internet. Caja conserva la solicitud y su recibo en el navegador si hay una respuesta incierta; se debe confirmar esa misma tanda antes de registrar otra o cobrar. El flujo sin mesa seleccionada conserva el pedido habitual de mostrador. El sistema no permite anular una cuenta una vez enviada una tanda a cocina; modificaciones o anulaciones de consumo servido requerirán un flujo autorizado de reversos/mermas, fuera de este cambio.
 - Las notas no alteran automáticamente la receta ni garantizan ausencia de alérgenos; cocina debe confirmar las instrucciones y contaminación cruzada.
 - El script `qa/sql/comandas_abiertas_v513.sql` sustituye funciones de la versión principal inspeccionada; aplicar únicamente tras validar que no hay funciones más recientes y guardar respaldo de las funciones previas. La prueba SQL usa datos ficticios en CI.
 

@@ -15,6 +15,7 @@ import {calcularVuelto} from '../lib/vuelto';
 import { ordenesMesaPendientes, detectarNuevosPedidosMesa, avisadorMesa } from '../lib/avisosMesa';
 
 import {isOpenService,canChargeService,serviceRows,batchStatusLabel,serviceCart} from '../lib/servicioMesa';
+import {pendingServiceRound,sendServiceRound,isTableService} from '../lib/serviceRoundRetry';
 
 const cashMethods = ['Efectivo Bs', 'Efectivo USD'];
 
@@ -24,6 +25,7 @@ export default function Sales() {
   const { offline, db, user, jornada, refreshCloud, operate, submitOrder, editOrder, cancelOrder, cancelWithManager, discountWithManager, editWithManager, payOrder, setStatus, activeSession, cloudConfigured, authorize } = useApp();
   const [items, setItems] = useState([]);
   const [appendTo,setAppendTo]=useState(null),[serviceBusy,setServiceBusy]=useState(false);
+  const [roundPending,setRoundPending]=useState(false);
   const serviceLock=useRef(false);
   const normalSaleBlocked=offline.enabled&&(offline.state.status!=='connected'||offline.state.pending>0);
   const [tableId, setTableId] = useState('');
@@ -59,6 +61,9 @@ export default function Sales() {
   const displayed = db.products.filter(p => p.available && (category === 'Todos' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
   const totalCurrent = current ? orderTotal(current) : 0;
   const branchId = db.settings.activeBranchId || 'central';
+  const roundScope={userId:user?.id,branchId};
+  const syncPendingRound=()=>{try{setRoundPending(!!pendingServiceRound(roundScope));}catch{setRoundPending(true);}};
+  useEffect(()=>{if(!cloudConfigured||!user?.id){setRoundPending(false);return;}syncPendingRound();window.addEventListener('storage',syncPendingRound);return()=>window.removeEventListener('storage',syncPendingRound);},[user?.id,branchId,cloudConfigured]);
   const mesasPendientes = useMemo(() => ordenesMesaPendientes(db.orders,branchId), [db.orders,branchId]);
 
   // Los pedidos QR se guardan en Supabase y llegan mediante la sincronización periódica del store.
@@ -87,14 +92,14 @@ export default function Sales() {
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
 
   const orderSubmit = async () => {
-    if (!items.length || serviceLock.current) return;
+    if (!items.length || serviceLock.current || roundPending) return;
     if(normalSaleBlocked){setMsg('Resuelve o sincroniza las ventas locales antes de crear comandas online.');return;}
     serviceLock.current=true;setServiceBusy(true);
     try {
       if(appendTo&&!appendOrder)throw Error('La comanda se cerró o cambió de sede. Revisa antes de agregar.');
       if(origin==='delivery'&&(!customer.trim()||!address.trim()||!phone.trim()))throw Error('Completa cliente, dirección y teléfono.');
-      const o = cloudConfigured&&(origin==='local'||appendOrder)
-        ? await operate('service_add',{branchId,items:serviceCart(items),...(appendOrder?{orderId:appendOrder.id}:{tableId:tableId||null})})
+      const o = cloudConfigured&&isTableService(origin,tableId,appendOrder)
+        ? await sendServiceRound(roundScope,{branchId,items:serviceCart(items),...(appendOrder?{orderId:appendOrder.id}:{tableId})},operate)
         : await submitOrder(items, origin, origin==='local'?tableId||undefined:undefined,customer.trim(),address.trim(),phone.trim());
       setItems([]);
       setSelected(o.id);
@@ -102,7 +107,14 @@ export default function Sales() {
       setMsg(o.service?'Tanda registrada. Envíala a cocina sin cobrar.':'Comanda creada: pendiente de pago.');
     } catch (e) {
       setMsg(String(e));
-    }finally{serviceLock.current=false;setServiceBusy(false);}
+    }finally{if(cloudConfigured)syncPendingRound();serviceLock.current=false;setServiceBusy(false);}
+  };
+  const retryRound=async()=>{
+    if(serviceLock.current||normalSaleBlocked)return;
+    serviceLock.current=true;setServiceBusy(true);
+    try{const o=await sendServiceRound(roundScope,null,operate);if(o){setSelected(o.id);setItems([]);setAppendTo(null);setTableId('');setMsg('Tanda original confirmada.');}else setMsg('No hay tanda pendiente.');}
+    catch(e){setMsg(e.message);}
+    finally{syncPendingRound();serviceLock.current=false;setServiceBusy(false);}
   };
   const moveService=async(orderId,batchId,status)=>{if(serviceLock.current||normalSaleBlocked)return;serviceLock.current=true;setServiceBusy(true);try{await operate('service_status',{branchId,orderId,batchId,status});setMsg(status==='approved'?'Tanda enviada a cocina.':'Entrega registrada.');}catch(e){setMsg(e.message);}finally{serviceLock.current=false;setServiceBusy(false);}};
   const printPrebill=()=>{if(!current)return;const w=window.open('','_blank','width=420,height=600');if(!w)return;const pre=w.document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=['SUSHI KEIKO','PRECUENTA · '+current.id.slice(-6),'No es comprobante de pago',...(current.items||[]).map(i=>i.qty+' × '+i.name+' '+money(i.qty*i.price)+(i.note?' — '+i.note:'')),'Descuento: '+Number(current.discountPercent||0)+'%','TOTAL: '+money(totalCurrent)].join('\n');w.document.body.append(pre);w.print();};
@@ -122,7 +134,7 @@ export default function Sales() {
     try{await operate('cancel_order',{orderId:current.id,reason:'Anulación autorizada por usuario delegado',branchId});setMsg('Pedido anulado con autorización.');}catch(e){setMsg(e.message);}
   };
   const pay = async () => {
-    if (!current||!canCharge||edit||savingEdit||serviceLock.current) return;
+    if (!current||!canCharge||edit||savingEdit||serviceLock.current||roundPending) return;
     if(normalSaleBlocked){setMsg('No repitas cobros mientras haya ventas locales pendientes.');return;}
     const built = orderTotal(current)===0&&current.discountPercent===100?{payments:[]}:buildStoredPayments(payments, rate, orderTotal(current), hasVerifiedRate);
     if (built.error) {
@@ -229,9 +241,10 @@ export default function Sales() {
             <span>Total</span>
             <strong>{money(items.reduce((s, i) => s + i.qty * i.price, 0))}</strong>
           </div>
-          {!appendTo&&!(cloudConfigured&&origin==='local'&&tableId)&&<OfflineCashPanel offline={offline} user={user} jornada={jornada} db={db} items={items} origin={origin} tableId={tableId} customer={customer} address={address} phone={phone} onCaptured={()=>{setItems([]);setTableId('');setCustomer('');setAddress('');setPhone('');}}/>}
+          {!roundPending&&!appendTo&&!(cloudConfigured&&origin==='local'&&tableId)&&<OfflineCashPanel offline={offline} user={user} jornada={jornada} db={db} items={items} origin={origin} tableId={tableId} customer={customer} address={address} phone={phone} onCaptured={()=>{setItems([]);setTableId('');setCustomer('');setAddress('');setPhone('');}}/>}
           {cloudConfigured&&origin==='local'&&tableId&&normalSaleBlocked&&<p className="help">Reconecta para añadir productos a una cuenta de mesa; no generes un cobro separado.</p>}
-          <button className="btn primary full" disabled={!items.length||normalSaleBlocked||serviceBusy} onClick={orderSubmit}>{serviceBusy?'Guardando…':appendTo?'Agregar productos a comanda':'Crear comanda'}</button>
+          {roundPending&&<div className="notice" role="status">Hay una tanda sin confirmar. No repitas el envío ni cobres la cuenta hasta recuperar el resultado original. <button className="btn primary" disabled={serviceBusy||normalSaleBlocked} onClick={retryRound}>Confirmar tanda pendiente</button></div>}
+           <button className="btn primary full" disabled={!items.length||normalSaleBlocked||serviceBusy||roundPending} onClick={orderSubmit}>{serviceBusy?'Guardando…':appendTo?'Agregar productos a comanda':'Crear comanda'}</button>
 
           <div className="panel-header lower">
             <h2>Cuentas abiertas y pendientes</h2>
@@ -337,7 +350,7 @@ export default function Sales() {
                     </div>
                   </div>
 
-                  <button className="btn primary full" onClick={pay} disabled={edit||savingEdit||serviceBusy||normalSaleBlocked||!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
+                  <button className="btn primary full" onClick={pay} disabled={edit||savingEdit||serviceBusy||normalSaleBlocked||roundPending||!activeSession || (totalCurrent!==0&&!hasVerifiedRate && payments.some(p => isBsMethod(p.method)))}>
                     {serviceOpen?'Cobrar y cerrar cuenta':'Confirmar pago'} · {money(orderTotal(current))}
                   </button></>}
                   <div className="row">

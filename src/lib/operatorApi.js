@@ -8,7 +8,7 @@ export async function executeOperation(action, data = {}, requestId = crypto.ran
   const { data: result, error } = await client.rpc(rpcName, {
     p_action: action, p_data: data, p_request_id: requestId
   });
-  if (error) throw Error(error.message);
+  if (error) throw Object.assign(Error(error.message), {code:error.code, status:error.status});
   return result;
 }
 

@@ -442,7 +442,7 @@ export function AppProvider({ children }) {
   };
   const catalogWrite=(action,data,localMutation)=>delegatedWrite('keiko_catalog_write',action,data,localMutation);
   const financeWrite=(action,data,localMutation)=>delegatedWrite('keiko_finance_write',action,data,localMutation);
-  const operate = async (action, data = {}) => {
+  const operate = async (action, data = {}, requestId) => {
     if (!cloudConfigured) throw Error('Las operaciones seguras requieren la conexión con Supabase.');
     const task = cloudWriteQueue.current.then(async () => {
       if (!cloudReadyRef.current) throw Error('Inicia sesión antes de operar.');
@@ -461,7 +461,7 @@ export function AppProvider({ children }) {
         }catch{/* The durable payment remains for reconciliation. */}
         throw Error('Cobro guardado para conciliación. No vuelvas a cobrar ni crear otra comanda para este pago.');
       }
-      const result = await executeOperation(action, data);
+      const result = await executeOperation(action, data, requestId);
       await fetchCloud();
       setCloudState(s => ({ ...s, error: '' }));
       return result.result;

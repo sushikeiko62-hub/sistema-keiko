@@ -38,6 +38,7 @@ RETURNS jsonb LANGUAGE plpgsql SET search_path TO '' AS $$
 DECLARE o jsonb; newitems jsonb; batch jsonb; bid text:=gen_random_uuid()::text;
   tid text:=nullif(req->>'tableId',''); target text:=nullif(req->>'orderId',''); oid text; org text;
 BEGIN
+  IF tid IS NULL AND target IS NULL THEN RAISE EXCEPTION 'Selecciona una mesa para abrir una cuenta'; END IF;
   IF tid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(st->'tables','[]')) t
       WHERE t->>'id'=tid AND t->>'active'='true' AND coalesce(t->>'branchId','central')=b) THEN
     RAISE EXCEPTION 'Mesa no disponible en esta sede';
