@@ -91,6 +91,13 @@ export default function Sales() {
   const changePreview=canCalculate&&Number.isFinite(receivedPreview)?calcularVuelto(totalCurrent,receivedPreview,hasVerifiedRate?rate:null,'Efectivo USD'):null;
   const paymentPreview = useMemo(() => buildStoredPayments(payments, rate, totalCurrent, hasVerifiedRate), [payments, rate, totalCurrent, hasVerifiedRate]);
 
+  const sendLatestStaffBatch=async o=>{
+    if(!o?.service)return false;
+    const batch=[...(o.serviceBatches||[])].reverse().find(b=>b.source==='staff'&&b.status==='pending');
+    if(!batch)throw Error('No se encontró una tanda nueva pendiente para enviar. Revisa la cuenta.');
+    await operate('service_status',{branchId,orderId:o.id,batchId:batch.id,status:'approved'});
+    return true;
+  };
   const orderSubmit = async () => {
     if (!items.length || serviceLock.current || roundPending) return;
     if(normalSaleBlocked){setMsg('Resuelve o sincroniza las ventas locales antes de crear comandas online.');return;}
@@ -104,7 +111,7 @@ export default function Sales() {
       setItems([]);
       setSelected(o.id);
       setTableId('');setAppendTo(null);
-      setMsg(o.service?'Tanda registrada. Envíala a cocina sin cobrar.':'Comanda creada: pendiente de pago.');
+      if(o.service){try{await sendLatestStaffBatch(o);setMsg('Tanda enviada a cocina sin cobrar. La cuenta permanece abierta.');}catch(error){setMsg('Tanda registrada, pero NO enviada a cocina: '+String(error)+'. Abre la cuenta y pulsa Enviar a cocina para reintentar.');}}else setMsg('Comanda creada: pendiente de pago.');
     } catch (e) {
       setMsg(String(e));
     }finally{if(cloudConfigured)syncPendingRound();serviceLock.current=false;setServiceBusy(false);}
@@ -112,7 +119,7 @@ export default function Sales() {
   const retryRound=async()=>{
     if(serviceLock.current||normalSaleBlocked)return;
     serviceLock.current=true;setServiceBusy(true);
-    try{const o=await sendServiceRound(roundScope,null,operate);if(o){setSelected(o.id);setItems([]);setAppendTo(null);setTableId('');setMsg('Tanda original confirmada.');}else setMsg('No hay tanda pendiente.');}
+    try{const o=await sendServiceRound(roundScope,null,operate);if(o){setSelected(o.id);setItems([]);setAppendTo(null);setTableId('');try{await sendLatestStaffBatch(o);setMsg('Tanda original confirmada y enviada a cocina.');}catch(error){setMsg('Tanda recuperada, pero NO enviada a cocina: '+String(error)+'. Reintenta desde la cuenta.');}}else setMsg('No hay tanda pendiente.');}
     catch(e){setMsg(e.message);}
     finally{syncPendingRound();serviceLock.current=false;setServiceBusy(false);}
   };
