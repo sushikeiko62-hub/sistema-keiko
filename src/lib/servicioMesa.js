@@ -6,3 +6,6 @@ export function serviceRows(orders=[]){
 }
 export function batchStatusLabel(s){return ({pending:'Por enviar',approved:'En cocina',preparing:'Preparando',ready:'Listo',delivered:'Entregado'})[s]||s;}
 export const serviceCart=items=>items.map(i=>({productId:i.productId,qty:i.qty,note:i.note||''}));
+
+// La cocina recibe tandas confirmadas sin exigir pago de la cuenta.
+export const kitchenRows=(orders=[],branchId='central')=>serviceRows(orders).filter(o=>(o.branchId||'central')===branchId&&(!o.batchId||o.status!=='pending'));
