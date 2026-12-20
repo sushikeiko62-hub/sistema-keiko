@@ -50,7 +50,7 @@ export default function MenuManager() {
     reader.onload = () => {
       const picture = new Image();
       picture.onload = () => {
-        const maxWidth = 1100;
+        const maxWidth = 800;
         const scale = Math.min(1, maxWidth / Math.max(picture.width, picture.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(picture.width * scale));
@@ -59,7 +59,7 @@ export default function MenuManager() {
         context.fillStyle = '#ffffff';
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-        setForm(v => ({ ...v, image: canvas.toDataURL('image/jpeg', 0.76) }));
+        setForm(v => ({ ...v, image: canvas.toDataURL('image/jpeg', 0.68) }));
       };
       picture.onerror = () => setUploadError('No se pudo abrir esta fotografía.');
       picture.src = String(reader.result || '');
