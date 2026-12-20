@@ -78,12 +78,12 @@ export function ProductTile({ product, onAdd }) {
   </div>;
 }
 export function addItem(items, p) {
-    const old = items.find(i => i.productId === p.id);
-    return old ? items.map(i => i.productId === p.id ? { ...i, qty: i.qty + 1 } : i) : [...items, { productId: p.id, name: p.name, qty: 1, price: p.price }];
+    const index = items.findIndex(i => i.productId === p.id && !i.note && i.qty < 20);
+    return index >= 0 ? items.map((i,k) => k === index ? { ...i, qty: i.qty + 1 } : i) : [...items, { lineId: crypto.randomUUID(), productId: p.id, name: p.name, qty: 1, price: p.price }];
 }
-export function CartRows({ items, setItems, notes=false, remote=false }) {
+export function CartRows({ items, setItems, notes=false, remote=false, disabled=false }) {
     return <>
-    {items.map(i => <div className="cart-line" key={i.productId}>
+    {items.map((i,k) => <div className="cart-line" key={i.lineId||i.productId+'-'+k}>
       <div>
         <strong>
           {i.name}
@@ -91,16 +91,17 @@ export function CartRows({ items, setItems, notes=false, remote=false }) {
         <small>
           {money(i.price)} c/u
         </small>
-        {notes&&<label>Nota para {i.name}{remote?<textarea key={i.productId+'-'+(i.note||'')} defaultValue={i.note||''} maxLength={300} onBlur={e=>{if(e.target.value!==(i.note||''))setItems(items.map(x=>x.productId===i.productId?{...x,note:e.target.value}:x));}}/>:<textarea value={i.note||''} maxLength={300} onChange={e=>setItems(items.map(x=>x.productId===i.productId?{...x,note:e.target.value}:x))}/>}</label>}
+        {notes&&<label>Observaciones de {i.name}{remote?<textarea key={i.productId+'-'+(i.note||'')} defaultValue={i.note||''} maxLength={300} disabled={disabled} placeholder="Ej.: sin picante, sin camarones, para llevar" onBlur={e=>{if(e.target.value!==(i.note||''))setItems(items.map((x,n)=>n===k?{...x,note:e.target.value}:x));}}/>:<textarea value={i.note||''} maxLength={300} disabled={disabled} placeholder="Ej.: sin picante, sin camarones, para llevar" onChange={e=>setItems(items.map((x,n)=>n===k?{...x,note:e.target.value}:x))}/>}</label>}
+        {notes&&!remote&&<label><input type="checkbox" disabled={disabled} checked={(i.note||'').startsWith('Para llevar — ')} onChange={e=>setItems(items.map((x,n)=>n===k?{...x,note:e.target.checked?('Para llevar — '+(x.note||'')).slice(0,300):(x.note||'').replace(/^Para llevar — /,'')}:x))}/> Para llevar</label>}
       </div>
       <div className="qty-controls">
-        <button onClick={() => setItems(items.map(x => x.productId === i.productId ? { ...x, qty: x.qty - 1 } : x).filter(x => x.qty > 0))}>
+        <button disabled={disabled} onClick={() => setItems(items.map((x,n) => n === k ? { ...x, qty: x.qty - 1 } : x).filter(x => x.qty > 0))}>
           <Minus size={13}/>
         </button>
         <b>
           {i.qty}
         </b>
-        <button onClick={() => setItems(items.map(x => x.productId === i.productId ? { ...x, qty: x.qty + 1 } : x))}>
+        <button disabled={disabled} onClick={() => setItems(items.map((x,n) => n === k ? { ...x, qty: x.qty + 1 } : x))}>
           <Plus size={13}/>
         </button>
       </div>
