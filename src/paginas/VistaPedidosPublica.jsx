@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { KEY } from '../store';
 import { supabase, cloudConfigured } from '../lib/supabase';
-import { getPublicBoard } from '../lib/cloudBridge';
 import logoKeiko from '../assets/keiko-logo.png';
 
 function loadData() {
@@ -23,7 +22,12 @@ export default function PublicOrderPreview() {
     const refresh = async () => {
       if (!cloudConfigured) { setDb(loadData()); return; }
       try {
-        const board = await getPublicBoard();
+        // La pantalla de seguimiento necesita solo mesas y pedidos, no las
+        // imagenes del catalogo (~1.8 MB en cada consulta).
+        const {data: board, error} = await supabase.from('keiko_public_board')
+          .select('orders,tables').eq('id','primary').maybeSingle();
+        if (error) throw error;
+        if (!board) throw Error('Sin tablero publico disponible.');
         setDb({ orders: board.orders || [], tables: board.tables || [] });
       } catch (error) { console.error('Vista de pedidos: sin conexión a la nube', error); }
     };
