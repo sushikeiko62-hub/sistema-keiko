@@ -1,0 +1,47 @@
+name: Keiko v5.14 cuota Free (sin desplegar)
+on:
+  push:
+    branches: [fix-egress-free-plan-v514]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node-unit-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+  sql-security:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-ci-fixtures
+          POSTGRES_DB: keiko_egress_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d keiko_egress_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: only-ci-fixtures
+      PGDATABASE: keiko_egress_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate authorized revision poll with fake data only
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/fixture_v5.sql
+          psql -X -v ON_ERROR_STOP=1 -f qa/sql/test_egress_optimization_v514.sql

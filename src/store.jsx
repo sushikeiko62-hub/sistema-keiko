@@ -10,6 +10,7 @@ import { SEED } from './seed';
 import { permisoUsuario } from './permisos';
 import { supabase, cloudConfigured } from './lib/supabase';
 import { fetchOwnerContext, readCloudState, selectCloudJornada, commitCloudState, confirmManagerPassword, withCloudProfiles } from './lib/cloudBridge';
+import { needsFullCloudSnapshot } from './lib/pollSnapshot';
 import { executeOperation, executeWithManager } from './lib/operatorApi';
 import {readJournal,pendingCount,failureKind} from './lib/offlineJournal';
 import {rememberCashier,restoreCashier,forgetCashier} from './lib/offlineRecovery';
@@ -340,7 +341,10 @@ export function AppProvider({ children }) {
     if (!cloudConfigured || !cloudState.ready) return;
     let active = true;
     let polling = false;
+    let lastLegacyFallback = 0;
     const poll = async () => {
+      // Una pestana oculta no debe consumir la cuota de Supabase.
+      if (document.visibilityState === 'hidden') return;
       if (polling || !cloudReadyRef.current || !cloudOwnerRef.current) return;
       polling = true;
       try {
@@ -364,6 +368,21 @@ export function AppProvider({ children }) {
             return;
           }
         }
+        // Una revision pequena evita bajar todo el catalogo, incluidas las
+        // imagenes base64 (~1.8 MB), en cada comprobacion de cocina/caja.
+        const {data: probe, error: probeError} = await supabase.rpc('keiko_operator_poll');
+        if (probeError && probeError.code !== 'PGRST202') throw probeError;
+        if (probeError?.code === 'PGRST202') {
+          // Compatibilidad de despliegue: la base SQL puede actualizarse despues
+          // del frontend sin saturar el plan gratuito con snapshots constantes.
+          if (Date.now() - lastLegacyFallback < 30000) return;
+          lastLegacyFallback = Date.now();
+        } else if (!needsFullCloudSnapshot(
+          probe,
+          cloudRevisionRef.current,
+          cloudDbRef.current?.workSession,
+          cloudDbRef.current?.deliveryDrivers
+        )) return;
         const snapshot = await readCloudState(cloudOwnerRef.current);
         const workChanged=JSON.stringify(snapshot.payload.workSession||null)!==JSON.stringify(cloudDbRef.current?.workSession||null);
         const driversChanged=JSON.stringify(snapshot.payload.deliveryDrivers||[])!==JSON.stringify(cloudDbRef.current?.deliveryDrivers||[]);
@@ -389,10 +408,16 @@ export function AppProvider({ children }) {
         }
       } finally { polling=false; }
     };
-    const timer = setInterval(poll, 3500);
-    const onFocus = () => { poll(); };
+    const timer = setInterval(poll, 5000);
+    const onFocus = () => { void poll(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
     window.addEventListener('focus', onFocus);
-    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', onFocus); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false; clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [cloudState.ready]);
 
   // Todas las pantallas usan update; en modo nube cada escritura se confirma en
